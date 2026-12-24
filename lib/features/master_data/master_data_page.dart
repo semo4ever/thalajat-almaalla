@@ -265,7 +265,22 @@ class _MasterDataPageState extends State<MasterDataPage> with SingleTickerProvid
   Widget _list(List<Map<String,Object?>> rows,String Function(Map<String,Object?>) title,String Function(Map<String,Object?>) subtitle,IconData icon,{Future<void> Function(Map<String,Object?>)? onTap}){
     if(loading)return const Center(child:CircularProgressIndicator());
     if(rows.isEmpty)return const Center(child:Text('لا توجد بيانات بعد. اضغط زر الإضافة للبدء.'));
-    return RefreshIndicator(onRefresh:load,child:ListView.builder(padding:const EdgeInsets.all(12),itemCount:rows.length,itemBuilder:(ctx,i)=>Card(child:ListTile(leading:Icon(icon),title:Text(title(rows[i])),subtitle:Text(subtitle(rows[i])), trailing: onTap == null ? null : const Icon(Icons.edit_outlined), onTap: onTap == null ? null : () => onTap(rows[i]))))));
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: rows.length,
+        itemBuilder: (ctx, i) => Card(
+          child: ListTile(
+            leading: Icon(icon),
+            title: Text(title(rows[i])),
+            subtitle: Text(subtitle(rows[i])),
+            trailing: onTap == null ? null : const Icon(Icons.edit_outlined),
+            onTap: onTap == null ? null : () => onTap(rows[i]),
+          ),
+        ),
+      ),
+    );
   }
 
   @override Widget build(BuildContext context)=>Scaffold(

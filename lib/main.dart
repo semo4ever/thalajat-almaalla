@@ -30,7 +30,7 @@ class AlmaallaApp extends StatelessWidget {
         elevation: 0,
         centerTitle: true,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: Colors.white,
         elevation: 1,
         margin: const EdgeInsets.symmetric(vertical: 4),
