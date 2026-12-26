@@ -19,6 +19,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, int> counts = {};
   Map<String, Object?> todayReport = {};
   int frozenQuantity = 0;
+  int hotQuantity = 0;
   bool loading = true;
   bool refreshing = false;
   String? loadError;
@@ -39,9 +40,11 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         counts = results[0] as Map<String, int>;
         todayReport = results[1] as Map<String, Object?>;
-        frozenQuantity = (results[2] as List<Map<String, Object?>>)
-            .where((row) => row['location'] == 'factory' && row['product_state'] == 'ice')
-            .fold<int>(0, (sum, row) => sum + (row['quantity'] as int));
+        final stock = results[2] as List<Map<String, Object?>>>;
+        frozenQuantity = stock.where((row) => row['location'] == 'factory' && row['product_state'] == 'ice')
+            .fold<int>(0, (sum, row) => sum + ((row['quantity'] as num?)?.toInt() ?? 0));
+        hotQuantity = stock.where((row) => row['location'] == 'factory' && row['product_state'] == 'hot')
+            .fold<int>(0, (sum, row) => sum + ((row['quantity'] as num?)?.toInt() ?? 0));
         loading = false;
         refreshing = false;
         loadError = null;
@@ -157,18 +160,35 @@ class _HomePageState extends State<HomePage> {
                 ]),
               ),
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(color: const Color(0xff0d47a1), borderRadius: BorderRadius.circular(22)),
-                child: Row(children: [
-                  const Icon(Icons.ac_unit, color: Colors.white, size: 42),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('الدبب المثلجة داخل المصنع', style: TextStyle(color: Colors.white70)),
-                    Text('$frozenQuantity دبة', style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
-                  ])),
-                ]),
-              ),
+              Row(children: [
+                Expanded(child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xff0d47a1), Color(0xff1976d2)]),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.ac_unit, color: Colors.white, size: 34),
+                    const SizedBox(height: 8),
+                    const Text('المخزون المثلج', style: TextStyle(color: Colors.white70)),
+                    Text('$frozenQuantity دبة', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                  ]),
+                )),
+                const SizedBox(width: 10),
+                Expanded(child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xffef6c00), Color(0xfffb8c00)]),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.local_fire_department_outlined, color: Colors.white, size: 34),
+                    const SizedBox(height: 8),
+                    const Text('المخزون الحامي', style: TextStyle(color: Colors.white70)),
+                    Text('$hotQuantity دبة', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                  ]),
+                )),
+              ]),
               const SizedBox(height: 14),
               const Text('ملخص اليوم', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               Text(DateFormat('yyyy/MM/dd').format(DateTime.now()), style: const TextStyle(color: Colors.grey)),

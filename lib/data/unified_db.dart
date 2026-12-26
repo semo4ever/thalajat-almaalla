@@ -14,15 +14,29 @@ class UnifiedDb {
       path,
       version: 1,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
-      onOpen: (db) async { await db.execute('''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)'''); },
+      onOpen: (db) async {
+        await db.execute('''CREATE TABLE IF NOT EXISTS product_types(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)''');
+        final typeCount = await db.rawQuery('SELECT COUNT(*) AS n FROM product_types');
+        if ((typeCount.first['n'] as int) == 0) {
+          await db.insert('product_types', {'name': 'دبة مياه', 'created_at': _now()});
+        }
+        final productColumns = await db.rawQuery('PRAGMA table_info(products)');
+        if (!productColumns.map((r) => r['name']).contains('type_id')) {
+          await db.execute('ALTER TABLE products ADD COLUMN type_id INTEGER REFERENCES product_types(id)');
+        }
+        await db.execute('''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)''');
+      },
       onCreate: (db, version) async {
         final sql = <String>[
+          '''CREATE TABLE product_types(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)''',
           '''CREATE TABLE products(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
             image_path TEXT, active INTEGER NOT NULL DEFAULT 1,
             purchase_price REAL NOT NULL DEFAULT 0,
             hot_price REAL NOT NULL DEFAULT 0, ice_price REAL NOT NULL DEFAULT 0,
-            freezing_fee REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''',
+            freezing_fee REAL NOT NULL DEFAULT 0, type_id INTEGER REFERENCES product_types(id), created_at TEXT NOT NULL)''',
           '''CREATE TABLE customers(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
             customer_type TEXT NOT NULL, phone TEXT, address TEXT, notes TEXT,
@@ -299,13 +313,13 @@ class UnifiedDb {
 
   Future<int> addProduct({
     required String name, double purchasePrice = 0, double hotPrice = 0,
-    double icePrice = 0, double freezingFee = 0,
+    double icePrice = 0, double freezingFee = 0, int? typeId,
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المنتج مطلوب');
     return (await database).insert('products', {
       'name': name.trim(), 'purchase_price': purchasePrice,
       'hot_price': hotPrice, 'ice_price': icePrice,
-      'freezing_fee': freezingFee, 'created_at': _now(),
+      'freezing_fee': freezingFee, 'type_id': typeId, 'created_at': _now(),
     });
   }
 
@@ -327,7 +341,7 @@ class UnifiedDb {
 
   Future<int> updateProduct({required int id, required String name,
     required double purchasePrice, required double hotPrice,
-    required double icePrice, required double freezingFee}) async {
+    required double icePrice, required double freezingFee, int? typeId}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المنتج مطلوب');
     if ([purchasePrice, hotPrice, icePrice, freezingFee].any((v) => v < 0)) {
       throw ArgumentError('الأسعار لا يمكن أن تكون سالبة');
@@ -335,8 +349,50 @@ class UnifiedDb {
     return (await database).update('products', {
       'name': name.trim(), 'purchase_price': purchasePrice,
       'hot_price': hotPrice, 'ice_price': icePrice,
-      'freezing_fee': freezingFee,
+      'freezing_fee': freezingFee, 'type_id': typeId,
     }, where: 'id=?', whereArgs: [id]);
+  }
+
+  Future<void> deleteProduct(int id) async {
+    final d = await database;
+    for (final table in ['purchase_batches', 'stock_balances', 'stock_movements', 'stocktakes', 'deliveries', 'returns', 'damage_events', 'customer_prices']) {
+      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE product_id=?', [id]);
+      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف المنتج لأنه مرتبط بسجلات محفوظة');
+    }
+    await d.delete('products', where: 'id=?', whereArgs: [id]);
+  }
+
+  Future<void> deleteCustomer(int id) async {
+    final d = await database;
+    for (final table in ['customer_prices', 'deliveries', 'returns', 'damage_events', 'compensations', 'customer_payments']) {
+      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE customer_id=?', [id]);
+      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف العميل لأنه مرتبط بسجلات محفوظة');
+    }
+    await d.delete('customers', where: 'id=?', whereArgs: [id]);
+  }
+
+  Future<void> deleteSupplier(int id) async {
+    final d = await database;
+    for (final table in ['purchase_batches', 'supplier_payments']) {
+      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE supplier_id=?', [id]);
+      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف المورد لأنه مرتبط بسجلات محفوظة');
+    }
+    await d.delete('suppliers', where: 'id=?', whereArgs: [id]);
+  }
+
+  Future<int> addProductType(String name) async {
+    if (name.trim().isEmpty) throw ArgumentError('اسم النوع مطلوب');
+    return (await database).insert('product_types', {'name': name.trim(), 'created_at': _now()});
+  }
+
+  Future<int> updateProductType(int id, String name) async =>
+      (await database).update('product_types', {'name': name.trim()}, where: 'id=?', whereArgs: [id]);
+
+  Future<void> deleteProductType(int id) async {
+    final d = await database;
+    final used = await d.rawQuery('SELECT COUNT(*) AS n FROM products WHERE type_id=?', [id]);
+    if ((used.first['n'] as int) > 0) throw StateError('لا يمكن حذف النوع لأنه مستخدم في منتجات');
+    await d.delete('product_types', where: 'id=?', whereArgs: [id]);
   }
 
   Future<int> updateCustomer({required int id, required String name,
