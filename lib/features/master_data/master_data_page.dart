@@ -132,6 +132,8 @@ class _MasterDataPageState extends State<MasterDataPage>
     final name = TextEditingController(text: '${row?['name'] ?? ''}');
     final phone = TextEditingController(text: '${row?['phone'] ?? ''}');
     final address = TextEditingController(text: '${row?['address'] ?? ''}');
+    final supplyType = TextEditingController(text: '${row?['supply_type'] ?? ''}');
+    final notes = TextEditingController(text: '${row?['notes'] ?? ''}');
     const types = ['معمل تحلية وتعبئة', 'بقالة', 'نقطة بيع', 'بيع مباشر'];
     String customerType = types.contains(row?['customer_type']) ? '${row?['customer_type']}' : types.first;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
@@ -145,7 +147,13 @@ class _MasterDataPageState extends State<MasterDataPage>
             onChanged: (v) => setDialog(() => customerType = v ?? customerType)),
         ],
         TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
-        if (kind == 'customer') TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+        if (kind == 'customer')
+          TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان'))
+        else ...[
+          TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+          TextField(controller: supplyType, decoration: const InputDecoration(labelText: 'نوع التوريد')),
+          TextField(controller: notes, maxLines: 3, decoration: const InputDecoration(labelText: 'ملاحظات')),
+        ],
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
         FilledButton(onPressed: () => nameError(name.text) == null ? Navigator.pop(ctx, true) : null, child: const Text('حفظ'))],
@@ -156,13 +164,18 @@ class _MasterDataPageState extends State<MasterDataPage>
           if (row == null) await db.addCustomer(name: name.text, type: customerType, phone: phone.text, address: address.text);
           else await db.updateCustomer(id: row['id'] as int, name: name.text, type: customerType, phone: phone.text, address: address.text);
         } else {
-          if (row == null) await db.addSupplier(name: name.text, phone: phone.text);
-          else await db.updateSupplier(id: row['id'] as int, name: name.text, phone: phone.text);
+          if (row == null) {
+            await db.addSupplier(name: name.text, phone: phone.text,
+              address: address.text, supplyType: supplyType.text, notes: notes.text);
+          } else {
+            await db.updateSupplier(id: row['id'] as int, name: name.text, phone: phone.text,
+              address: address.text, supplyType: supplyType.text, notes: notes.text);
+          }
         }
         await load(); message(row == null ? 'تمت الإضافة.' : 'تم التعديل.');
       } catch (e) { message('تعذر الحفظ: $e', error: true); }
     }
-    name.dispose(); phone.dispose(); address.dispose();
+    name.dispose(); phone.dispose(); address.dispose(); supplyType.dispose(); notes.dispose();
   }
 
   Future<void> deleteRow(String kind, Map<String, Object?> row) async {
@@ -247,7 +260,24 @@ class _MasterDataPageState extends State<MasterDataPage>
     if (loading) return const Center(child: CircularProgressIndicator());
     if (error != null) return Center(child: Text(error!, textAlign: TextAlign.center));
     final filtered = rows.where(matches).toList();
-    if (filtered.isEmpty) return const Center(child: Text('لا توجد بيانات مطابقة.'));
+    if (filtered.isEmpty) {
+      final searching = search.text.trim().isNotEmpty;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(searching ? Icons.search_off : icon, size: 68,
+              color: const Color(0xff1769aa).withOpacity(.55)),
+            const SizedBox(height: 12),
+            Text(searching ? 'لا توجد بيانات مطابقة للبحث' : 'لا توجد بيانات بعد',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(searching ? 'جرّب عبارة بحث أخرى.' : 'اضغط زر الإضافة للبدء.',
+              textAlign: TextAlign.center),
+          ]),
+        ),
+      );
+    }
     return RefreshIndicator(onRefresh: load, child: ListView.builder(
       padding: const EdgeInsets.all(12),
       itemCount: filtered.length,

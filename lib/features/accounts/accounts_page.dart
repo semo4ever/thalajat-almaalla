@@ -15,7 +15,7 @@ class AccountsPage extends StatefulWidget {
 class _AccountsPageState extends State<AccountsPage> with SingleTickerProviderStateMixin {
   final db = UnifiedDb.instance;
   late final TabController tabs;
-  List<Map<String,Object?>> customers=[], suppliers=[], rows=[];
+  List<Map<String,Object?>> customers=[], suppliers=[], products=[], rows=[];
   int? selectedId;
   double balance=0;
   bool loading=true, exporting=false;
@@ -27,6 +27,7 @@ class _AccountsPageState extends State<AccountsPage> with SingleTickerProviderSt
     final d=await db.database;
     final c=await d.query('customers',orderBy:'name');
     final s=await d.query('suppliers',orderBy:'name');
+    final p=await d.query('products',orderBy:'name');
     final list=tabs.index==0?c:s;
     int? id=selectedId;
     if(id==null || !list.any((x)=>x['id']==id)) id=list.isEmpty?null:list.first['id'] as int;
@@ -36,7 +37,79 @@ class _AccountsPageState extends State<AccountsPage> with SingleTickerProviderSt
       b=tabs.index==0?await db.customerBalance(id):await db.supplierBalance(id);
     }
     if(!mounted)return;
-    setState((){customers=c;suppliers=s;selectedId=id;rows=ledger;balance=b;loading=false;});
+    setState((){customers=c;suppliers=s;products=p;selectedId=id;rows=ledger;balance=b;loading=false;});
+  }
+
+  Future<void> addPurchase() async {
+    if (selectedId == null || products.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('أضف منتجات أولاً لتسجيل فاتورة شراء.')));
+      }
+      return;
+    }
+    int productId = products.first['id'] as int;
+    final quantity = TextEditingController();
+    final unitPrice = TextEditingController();
+    final paid = TextEditingController(text: '0');
+    final note = TextEditingController();
+    String? error;
+    final ok = await showDialog<bool>(context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        title: const Text('تسجيل فاتورة شراء'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<int>(
+            value: productId,
+            decoration: const InputDecoration(labelText: 'المنتج'),
+            items: [for (final p in products)
+              DropdownMenuItem(value: p['id'] as int, child: Text('${p['name']}'))],
+            onChanged: (v) => setDialog(() => productId = v ?? productId),
+          ),
+          TextField(controller: quantity, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'الكمية')),
+          TextField(controller: unitPrice, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'سعر الوحدة')),
+          TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'المدفوع الآن')),
+          TextField(controller: note, decoration: const InputDecoration(labelText: 'ملاحظات')),
+          if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () {
+            final q = int.tryParse(quantity.text.trim());
+            final u = double.tryParse(unitPrice.text.trim());
+            final p = double.tryParse(paid.text.trim());
+            if (q == null || q <= 0 || u == null || u < 0 || p == null || p < 0 ||
+                p > q * u) {
+              setDialog(() => error = 'تحقق من الكمية والسعر والمدفوع.');
+              return;
+            }
+            Navigator.pop(ctx, true);
+          }, child: const Text('حفظ')),
+        ],
+      )));
+    if (ok == true) {
+      try {
+        await db.recordPurchase(
+          supplierId: selectedId!,
+          productId: productId,
+          quantity: int.parse(quantity.text.trim()),
+          unitPrice: double.parse(unitPrice.text.trim()),
+          paid: double.parse(paid.text.trim()),
+          note: note.text.trim().isEmpty ? null : note.text.trim(),
+        );
+        await load();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم تسجيل فاتورة الشراء وتحديث الحساب والمخزون.')));
+        }
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر حفظ الشراء: $e')));
+      }
+    }
+    quantity.dispose(); unitPrice.dispose(); paid.dispose(); note.dispose();
   }
 
   Future<void> addPayment() async {
@@ -113,7 +186,17 @@ class _AccountsPageState extends State<AccountsPage> with SingleTickerProviderSt
           const SizedBox(height:6),Text('${balance.toStringAsFixed(2)} ريال',style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold,color:balance>0?Theme.of(context).colorScheme.primary:null)),
           Text(balance>0?(isCustomer?'العميل مدين للمصنع':'المصنع مدين للمورد'):balance<0?(isCustomer?'رصيد دائن للعميل':'رصيد مدفوع مقدماً للمورد'):'الحساب متوازن',style:Theme.of(context).textTheme.bodySmall),
         ]))),
-        Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[const Expanded(child:Text('كشف الحساب',style:TextStyle(fontWeight:FontWeight.bold,fontSize:17))),IconButton(onPressed:exporting?null:exportStatement,tooltip:'تصدير كشف الحساب Excel',icon:exporting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.file_download_outlined)),const SizedBox(width:4),FilledButton.icon(onPressed:addPayment,icon:const Icon(Icons.add),label:Text(isCustomer?'تسجيل تحصيل':'تسجيل سداد'))])),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Wrap(
+          alignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children:[
+            const Text('كشف الحساب',style:TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+            IconButton(onPressed:exporting?null:exportStatement,tooltip:'تصدير كشف الحساب Excel',icon:exporting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.file_download_outlined)),
+            if(!isCustomer)OutlinedButton.icon(onPressed:addPurchase,icon:const Icon(Icons.shopping_cart_outlined),label:const Text('فاتورة شراء')),
+            FilledButton.icon(onPressed:addPayment,icon:const Icon(Icons.add),label:Text(isCustomer?'تسجيل تحصيل':'تسجيل سداد')),
+          ])),
         const Divider(),
         Expanded(child:rows.isEmpty?const Center(child:Text('لا توجد حركات مالية مسجلة.')):RefreshIndicator(onRefresh:load,child:ListView.builder(itemCount:rows.length,itemBuilder:(ctx,i){
           final r=rows[i];final debit=(r['debit'] as num).toDouble();final credit=(r['credit'] as num).toDouble();

@@ -25,6 +25,21 @@ class UnifiedDb {
         if (!productColumns.map((r) => r['name']).contains('type_id')) {
           await db.execute('ALTER TABLE products ADD COLUMN type_id INTEGER REFERENCES product_types(id)');
         }
+        final supplierColumns = (await db.rawQuery('PRAGMA table_info(suppliers)')
+            ).map((r) => r['name'] as String).toSet();
+        if (!supplierColumns.contains('address')) {
+          await db.execute('ALTER TABLE suppliers ADD COLUMN address TEXT');
+        }
+        if (!supplierColumns.contains('notes')) {
+          await db.execute('ALTER TABLE suppliers ADD COLUMN notes TEXT');
+        }
+        if (!supplierColumns.contains('supply_type')) {
+          await db.execute('ALTER TABLE suppliers ADD COLUMN supply_type TEXT');
+        }
+        await db.execute('''CREATE TABLE IF NOT EXISTS withdrawals(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL NOT NULL CHECK(amount>0),
+          recipient TEXT NOT NULL, reason TEXT NOT NULL, notes TEXT,
+          created_at TEXT NOT NULL)''');
         await db.execute('''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)''');
       },
       onCreate: (db, version) async {
@@ -48,7 +63,7 @@ class UnifiedDb {
             UNIQUE(customer_id, product_id))''',
           '''CREATE TABLE suppliers(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            phone TEXT, address TEXT, notes TEXT, created_at TEXT NOT NULL)''',
+            phone TEXT, address TEXT, notes TEXT, supply_type TEXT, created_at TEXT NOT NULL)''',
           '''CREATE TABLE purchase_batches(
             id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
             product_id INTEGER NOT NULL REFERENCES products(id), quantity INTEGER NOT NULL CHECK(quantity>0),
@@ -332,10 +347,12 @@ class UnifiedDb {
     });
   }
 
-  Future<int> addSupplier({required String name, String? phone}) async {
+  Future<int> addSupplier({required String name, String? phone, String? address,
+    String? supplyType, String? notes}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المورد مطلوب');
     return (await database).insert('suppliers', {
-      'name': name.trim(), 'phone': phone, 'created_at': _now(),
+      'name': name.trim(), 'phone': phone?.trim(), 'address': address?.trim(),
+      'supply_type': supplyType?.trim(), 'notes': notes?.trim(), 'created_at': _now(),
     });
   }
 
@@ -405,10 +422,11 @@ class UnifiedDb {
   }
 
   Future<int> updateSupplier({required int id, required String name,
-    String? phone}) async {
+    String? phone, String? address, String? supplyType, String? notes}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المورد مطلوب');
     return (await database).update('suppliers', {
       'name': name.trim(), 'phone': phone?.trim(),
+      'address': address?.trim(), 'supply_type': supplyType?.trim(), 'notes': notes?.trim(),
     }, where: 'id=?', whereArgs: [id]);
   }
 
@@ -676,6 +694,75 @@ class UnifiedDb {
     return db.insert('cash_transactions', {
       'direction': direction, 'amount': amount, 'source_type': 'manual',
       'created_at': _now(), 'note': note.trim(),
+    });
+  }
+
+  Future<int> recordWithdrawal({
+    required double amount,
+    required String recipient,
+    required String reason,
+    String? notes,
+    DateTime? date,
+  }) async {
+    if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
+    if (recipient.trim().isEmpty || reason.trim().isEmpty) {
+      throw ArgumentError('اسم المستلم والسبب مطلوبان');
+    }
+    final db = await database;
+    final createdAt = (date ?? DateTime.now()).toIso8601String();
+    return db.transaction((txn) async {
+      final id = await txn.insert('withdrawals', {
+        'amount': amount,
+        'recipient': recipient.trim(),
+        'reason': reason.trim(),
+        'notes': notes?.trim(),
+        'created_at': createdAt,
+      });
+      await txn.insert('cash_transactions', {
+        'direction': 'out',
+        'amount': amount,
+        'source_type': 'withdrawal',
+        'source_id': id,
+        'created_at': createdAt,
+        'note': 'سحب نقدي - ${recipient.trim()} - ${reason.trim()}',
+      });
+      return id;
+    });
+  }
+
+  Future<void> updateWithdrawal({
+    required int id,
+    required double amount,
+    required String recipient,
+    required String reason,
+    String? notes,
+    required String createdAt,
+  }) async {
+    if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update('withdrawals', {
+        'amount': amount,
+        'recipient': recipient.trim(),
+        'reason': reason.trim(),
+        'notes': notes?.trim(),
+        'created_at': createdAt,
+      }, where: 'id=?', whereArgs: [id]);
+      await txn.update('cash_transactions', {
+        'amount': amount,
+        'created_at': createdAt,
+        'note': 'سحب نقدي - ${recipient.trim()} - ${reason.trim()}',
+      }, where: 'source_type=? AND source_id=?', whereArgs: ['withdrawal', id]);
+    });
+  }
+
+  Future<void> deleteWithdrawal(int id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('cash_transactions',
+          where: 'source_type=? AND source_id=?',
+          whereArgs: ['withdrawal', id]);
+      await txn.delete('withdrawals', where: 'id=?', whereArgs: [id]);
     });
   }
 
