@@ -25,7 +25,9 @@ class _MasterDataPageState extends State<MasterDataPage>
   void initState() {
     super.initState();
     tabs = TabController(length: 5, vsync: this);
-    load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) load();
+    });
   }
 
   @override
@@ -36,22 +38,33 @@ class _MasterDataPageState extends State<MasterDataPage>
   }
 
   Future<void> load() async {
-    if (mounted)
+    if (mounted) {
       setState(() {
         loading = true;
         error = null;
       });
+    }
     try {
       final d = await db.database;
-      types = await d.query('product_types', orderBy: 'name');
-      products = await d.rawQuery('''SELECT p.*, t.name AS type_name
+      final loadedTypes = await d.query('product_types', orderBy: 'name');
+      final loadedProducts = await d.rawQuery('''SELECT p.*, t.name AS type_name
         FROM products p LEFT JOIN product_types t ON t.id=p.type_id ORDER BY p.name''');
-      customers = await d.query('customers', orderBy: 'name');
-      suppliers = await d.query('suppliers', orderBy: 'name');
-      prices = await d.rawQuery(
+      final loadedCustomers = await d.query('customers', orderBy: 'name');
+      final loadedSuppliers = await d.query('suppliers', orderBy: 'name');
+      final loadedPrices = await d.rawQuery(
           '''SELECT cp.*, c.name AS customer_name, p.name AS product_name
         FROM customer_prices cp JOIN customers c ON c.id=cp.customer_id
         JOIN products p ON p.id=cp.product_id ORDER BY c.name,p.name''');
+      if (!mounted) return;
+      setState(() {
+        types = loadedTypes;
+        products = loadedProducts;
+        customers = loadedCustomers;
+        suppliers = loadedSuppliers;
+        prices = loadedPrices;
+        loading = false;
+        error = null;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -60,7 +73,6 @@ class _MasterDataPageState extends State<MasterDataPage>
       });
       return;
     }
-    if (mounted) setState(() => loading = false);
   }
 
   void message(String text, {bool error = false}) {

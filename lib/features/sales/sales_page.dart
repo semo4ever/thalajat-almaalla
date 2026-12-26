@@ -22,7 +22,9 @@ class _SalesPageState extends State<SalesPage>
   void initState() {
     super.initState();
     tabs = TabController(length: 3, vsync: this);
-    load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) load();
+    });
   }
 
   @override

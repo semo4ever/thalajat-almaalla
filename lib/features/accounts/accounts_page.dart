@@ -30,7 +30,9 @@ class _AccountsPageState extends State<AccountsPage>
   void initState() {
     super.initState();
     tabs = TabController(length: 2, vsync: this)..addListener(() => load());
-    load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) load();
+    });
   }
 
   @override
