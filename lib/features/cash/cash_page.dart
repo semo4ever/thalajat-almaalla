@@ -15,33 +15,41 @@ class _CashPageState extends State<CashPage> {
   double incoming = 0, outgoing = 0;
   double todayWithdrawals = 0, monthWithdrawals = 0;
   bool loading = true;
+  String? loadError;
 
   @override void initState() { super.initState(); load(); }
 
   Future<void> load() async {
-    final d = await db.database;
-    final data = await d.query('cash_transactions', orderBy: 'created_at DESC, id DESC');
-    final withdrawalData = await d.query('withdrawals', orderBy: 'created_at DESC, id DESC');
-    final totals = await d.rawQuery("SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),0) AS incoming, COALESCE(SUM(CASE WHEN direction='out' THEN amount ELSE 0 END),0) AS outgoing FROM cash_transactions");
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day).toIso8601String();
-    final month = DateTime(now.year, now.month, 1).toIso8601String();
-    final daily = await d.rawQuery(
-      "SELECT COALESCE(SUM(amount),0) AS total FROM withdrawals WHERE created_at>=?",
-      [today]);
-    final monthly = await d.rawQuery(
-      "SELECT COALESCE(SUM(amount),0) AS total FROM withdrawals WHERE created_at>=?",
-      [month]);
-    if (!mounted) return;
-    setState(() {
-      rows = data;
-      withdrawals = withdrawalData;
-      incoming = (totals.first['incoming'] as num).toDouble();
-      outgoing = (totals.first['outgoing'] as num).toDouble();
-      todayWithdrawals = (daily.first['total'] as num).toDouble();
-      monthWithdrawals = (monthly.first['total'] as num).toDouble();
-      loading = false;
-    });
+    if (mounted) setState(() { loading=true; loadError=null; });
+    try {
+      final d = await db.database;
+      final data = await d.query('cash_transactions', orderBy: 'created_at DESC, id DESC');
+      final withdrawalData = await d.query('withdrawals', orderBy: 'created_at DESC, id DESC');
+      final totals = await d.rawQuery("SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),0) AS incoming, COALESCE(SUM(CASE WHEN direction='out' THEN amount ELSE 0 END),0) AS outgoing FROM cash_transactions");
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day).toIso8601String();
+      final month = DateTime(now.year, now.month, 1).toIso8601String();
+      final daily = await d.rawQuery(
+        "SELECT COALESCE(SUM(amount),0) AS total FROM withdrawals WHERE created_at>=?",
+        [today]);
+      final monthly = await d.rawQuery(
+        "SELECT COALESCE(SUM(amount),0) AS total FROM withdrawals WHERE created_at>=?",
+        [month]);
+      if (!mounted) return;
+      setState(() {
+        rows = data;
+        withdrawals = withdrawalData;
+        incoming = (totals.first['incoming'] as num).toDouble();
+        outgoing = (totals.first['outgoing'] as num).toDouble();
+        todayWithdrawals = (daily.first['total'] as num).toDouble();
+        monthWithdrawals = (monthly.first['total'] as num).toDouble();
+        loading = false;
+        loadError=null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading=false; loadError='تعذر تحميل الصندوق: $e'; });
+    }
   }
 
   Future<void> withdrawalDialog([Map<String, Object?>? row]) async {
@@ -171,7 +179,12 @@ class _CashPageState extends State<CashPage> {
 
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الصندوق النقدي')),
-    body: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+    body: loading ? const Center(child: CircularProgressIndicator()) :
+      loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children:[
+        const Icon(Icons.error_outline,color:Colors.red,size:48),
+        const SizedBox(height:12),Text(loadError!,textAlign:TextAlign.center),
+        const SizedBox(height:12),FilledButton(onPressed:load,child:const Text('إعادة المحاولة')),
+      ]))) : RefreshIndicator(
       onRefresh: load,
       child: ListView(padding: const EdgeInsets.all(12), children: [
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [

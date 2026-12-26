@@ -11,15 +11,22 @@ class _DamagePageState extends State<DamagePage> {
   final db=UnifiedDb.instance;
   List<Map<String,Object?>> products=[],customers=[],events=[];
   bool loading=true;
+  String? loadError;
   @override void initState(){super.initState();load();}
 
   Future<void> load() async {
-    final d=await db.database;
-    final p=await d.query('products',where:'active=1',orderBy:'name');
-    final c=await d.query('customers',orderBy:'name');
-    final e=await d.rawQuery("SELECT x.*, p.name AS product_name, c.name AS customer_name, COALESCE((SELECT SUM(quantity) FROM compensations WHERE damage_id=x.id AND method='bottles'),0) AS bottles_compensated, COALESCE((SELECT SUM(amount) FROM compensations WHERE damage_id=x.id AND method='cash'),0) AS cash_compensation, COALESCE((SELECT SUM(amount) FROM compensations WHERE damage_id=x.id AND method='cash' AND status='pending'),0) AS pending_cash_amount, (SELECT id FROM compensations WHERE damage_id=x.id AND method='cash' AND status='pending' ORDER BY id LIMIT 1) AS pending_cash_id FROM damage_events x JOIN products p ON p.id=x.product_id JOIN customers c ON c.id=x.customer_id ORDER BY x.id DESC");
-    if(!mounted)return;
-    setState((){products=p;customers=c;events=e;loading=false;});
+    if (mounted) setState(() { loading=true; loadError=null; });
+    try {
+      final d=await db.database;
+      final p=await d.query('products',where:'active=1',orderBy:'name');
+      final c=await d.query('customers',orderBy:'name');
+      final e=await d.rawQuery("SELECT x.*, p.name AS product_name, c.name AS customer_name, COALESCE((SELECT SUM(quantity) FROM compensations WHERE damage_id=x.id AND method='bottles'),0) AS bottles_compensated, COALESCE((SELECT SUM(amount) FROM compensations WHERE damage_id=x.id AND method='cash'),0) AS cash_compensation, COALESCE((SELECT SUM(amount) FROM compensations WHERE damage_id=x.id AND method='cash' AND status='pending'),0) AS pending_cash_amount, (SELECT id FROM compensations WHERE damage_id=x.id AND method='cash' AND status='pending' ORDER BY id LIMIT 1) AS pending_cash_id FROM damage_events x JOIN products p ON p.id=x.product_id JOIN customers c ON c.id=x.customer_id ORDER BY x.id DESC");
+      if(!mounted)return;
+      setState((){products=p;customers=c;events=e;loading=false;loadError=null;});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading=false; loadError='تعذر تحميل سجل التالف: $e'; });
+    }
   }
 
   Future<void> addDamage() async {
@@ -85,7 +92,13 @@ class _DamagePageState extends State<DamagePage> {
 
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('التالف والتعويضات')),
-    body:loading?const Center(child:CircularProgressIndicator()):events.isEmpty?const Center(child:Text('لا توجد وقائع تلف مسجلة بعد.')):RefreshIndicator(onRefresh:load,child:ListView.builder(padding:const EdgeInsets.all(12),itemCount:events.length,itemBuilder:(ctx,i){
+    body:loading?const Center(child:CircularProgressIndicator()):
+      loadError!=null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(Icons.error_outline,color:Colors.red,size:48),
+        const SizedBox(height:12),Text(loadError!,textAlign:TextAlign.center),
+        const SizedBox(height:12),FilledButton(onPressed:load,child:const Text('إعادة المحاولة')),
+      ]))):
+      events.isEmpty?const Center(child:Text('لا توجد وقائع تلف مسجلة بعد.')):RefreshIndicator(onRefresh:load,child:ListView.builder(padding:const EdgeInsets.all(12),itemCount:events.length,itemBuilder:(ctx,i){
       final e=events[i];final during=e['source']=='during_freezing';final q=e['quantity'];final bottles=e['bottles_compensated'];final cash=(e['cash_compensation'] as num).toDouble();
       return Card(child:Column(children:[
         ListTile(leading:Icon(Icons.warning_amber_rounded,color:Theme.of(context).colorScheme.error),title:Text('${e['customer_name']} • ${e['product_name']}'),subtitle:Text('${during?'تلف أثناء التثليج':'وصلت تالفة من العميل'} • الكمية: $q دبة\nتعويض بالدبب: $bottles • تعويض نقدي مسجل: ${cash.toStringAsFixed(0)} ريال'),isThreeLine:true),

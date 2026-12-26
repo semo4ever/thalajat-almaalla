@@ -7,6 +7,18 @@ class UnifiedDb {
   static final instance = UnifiedDb._();
   Database? _db;
 
+  Future<void> _ensureColumns(
+      Database db, String table, Map<String, String> required) async {
+    final info = await db.rawQuery('PRAGMA table_info($table)');
+    final existing = info.map((row) => row['name'] as String).toSet();
+    for (final entry in required.entries) {
+      if (!existing.contains(entry.key)) {
+        await db.execute(
+            'ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value}');
+      }
+    }
+  }
+
   Future<Database> get database async {
     if (_db != null) return _db!;
     final path = join(await getDatabasesPath(), 'almaalla_unified_v11.db');
@@ -184,6 +196,79 @@ class UnifiedDb {
           created_at TEXT NOT NULL)''');
         await db.execute(
             '''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)''');
+
+        await _ensureColumns(db, 'products', {
+          'name': 'TEXT',
+          'image_path': 'TEXT',
+          'active': 'INTEGER NOT NULL DEFAULT 1',
+          'purchase_price': 'REAL NOT NULL DEFAULT 0',
+          'hot_price': 'REAL NOT NULL DEFAULT 0',
+          'ice_price': 'REAL NOT NULL DEFAULT 0',
+          'freezing_fee': 'REAL NOT NULL DEFAULT 0',
+          'type_id': 'INTEGER',
+          'created_at': 'TEXT',
+        });
+        await _ensureColumns(db, 'customers', {
+          'name': 'TEXT',
+          'customer_type': "TEXT NOT NULL DEFAULT 'عميل'",
+          'phone': 'TEXT',
+          'address': 'TEXT',
+          'notes': 'TEXT',
+          'created_at': 'TEXT',
+        });
+        await _ensureColumns(db, 'suppliers', {
+          'name': 'TEXT',
+          'phone': 'TEXT',
+          'address': 'TEXT',
+          'notes': 'TEXT',
+          'supply_type': 'TEXT',
+          'created_at': 'TEXT',
+        });
+        await _ensureColumns(db, 'customer_prices', {
+          'customer_id': 'INTEGER',
+          'product_id': 'INTEGER',
+          'hot_price': 'REAL',
+          'ice_price': 'REAL',
+          'freezing_fee': 'REAL',
+        });
+        await _ensureColumns(db, 'purchase_batches', {
+          'supplier_id': 'INTEGER',
+          'product_id': 'INTEGER',
+          'quantity': 'INTEGER',
+          'unit_price': 'REAL',
+          'total': 'REAL',
+          'paid': 'REAL NOT NULL DEFAULT 0',
+          'remaining': 'REAL',
+          'created_at': 'TEXT',
+          'notes': 'TEXT',
+        });
+        await _ensureColumns(db, 'cash_transactions', {
+          'direction': 'TEXT',
+          'amount': 'REAL',
+          'source_type': 'TEXT',
+          'source_id': 'INTEGER',
+          'created_at': 'TEXT',
+          'note': 'TEXT',
+        });
+        await _ensureColumns(db, 'withdrawals', {
+          'amount': 'REAL',
+          'recipient': 'TEXT',
+          'reason': 'TEXT',
+          'notes': 'TEXT',
+          'created_at': 'TEXT',
+        });
+        await _ensureColumns(db, 'stocktakes', {
+          'product_id': 'INTEGER',
+          'owner_type': 'TEXT',
+          'owner_id': 'INTEGER',
+          'location': 'TEXT',
+          'product_state': 'TEXT',
+          'system_quantity': 'INTEGER',
+          'actual_quantity': 'INTEGER',
+          'difference': 'INTEGER',
+          'note': 'TEXT',
+          'created_at': 'TEXT',
+        });
       },
       onCreate: (db, version) async {
         final sql = <String>[

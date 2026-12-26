@@ -17,6 +17,7 @@ class _ReportsPageState extends State<ReportsPage> {
   DateTime to = DateTime.now();
   Map<String, Object?> report = {};
   bool loading = true, exporting = false;
+  String? loadError;
   final money = NumberFormat('#,##0.##', 'en');
   final dates = DateFormat('yyyy/MM/dd');
   double val(String k) => (report[k] as num?)?.toDouble() ?? 0;
@@ -25,12 +26,12 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override void initState() { super.initState(); load(); }
   Future<void> load() async {
-    setState(() => loading = true);
+    if (mounted) setState(() { loading=true; loadError=null; });
     try {
       final r = await UnifiedDb.instance.financialReport(from: from, to: to);
-      if (mounted) setState(() { report = r; loading = false; });
+      if (mounted) setState(() { report = r; loading = false; loadError=null; });
     } catch (e) {
-      if (mounted) { setState(() => loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحميل التقرير: $e'))); }
+      if (mounted) setState(() { loading=false; loadError='تعذر تحميل التقرير: $e'; });
     }
   }
   Future<void> chooseDate(bool start) async {
@@ -114,7 +115,12 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('التقارير والأرباح')),
-    body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
+    body: loading ? const Center(child: CircularProgressIndicator()) :
+      loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(Icons.error_outline,color:Colors.red,size:48),
+        const SizedBox(height:12),Text(loadError!,textAlign:TextAlign.center),
+        const SizedBox(height:12),FilledButton(onPressed:load,child:const Text('إعادة المحاولة')),
+      ]))) : ListView(padding: const EdgeInsets.all(16), children: [
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('الفترة الزمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8), Row(children: [

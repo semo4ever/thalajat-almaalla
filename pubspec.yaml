@@ -1,7 +1,7 @@
 name: thalajat_almaalla
 description: Unified foundation for Thalajat Al Maalla factory management
 publish_to: 'none'
-version: 0.34.14+3414
+version: 0.34.15+3415
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:
