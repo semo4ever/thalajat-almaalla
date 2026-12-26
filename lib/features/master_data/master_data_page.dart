@@ -137,7 +137,7 @@ class _MasterDataPageState extends State<MasterDataPage>
     final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
       title: Text(row == null ? (kind == 'customer' ? 'إضافة عميل' : 'إضافة مورد') : (kind == 'customer' ? 'تعديل عميل' : 'تعديل مورد')),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: name, decoration: const InputDecoration(labelText: kind == 'customer' ? 'اسم العميل' : 'اسم المورد')),
+        TextField(controller: name, decoration: InputDecoration(labelText: kind == 'customer' ? 'اسم العميل' : 'اسم المورد')),
         if (kind == 'customer') ...[
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(value: customerType, decoration: const InputDecoration(labelText: 'نوع العميل'),

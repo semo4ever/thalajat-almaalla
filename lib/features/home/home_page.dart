@@ -40,7 +40,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         counts = results[0] as Map<String, int>;
         todayReport = results[1] as Map<String, Object?>;
-        final stock = results[2] as List<Map<String, Object?>>>;
+        final stock = results[2] as List<Map<String, Object?>>;
         frozenQuantity = stock.where((row) => row['location'] == 'factory' && row['product_state'] == 'ice')
             .fold<int>(0, (sum, row) => sum + ((row['quantity'] as num?)?.toInt() ?? 0));
         hotQuantity = stock.where((row) => row['location'] == 'factory' && row['product_state'] == 'hot')
