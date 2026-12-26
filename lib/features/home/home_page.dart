@@ -21,28 +21,35 @@ class _HomePageState extends State<HomePage> {
   int frozenQuantity = 0;
   bool loading = true;
   bool refreshing = false;
+  String? loadError;
   final money = NumberFormat('#,##0.##', 'en');
   double amount(String key) => (todayReport[key] as num?)?.toDouble() ?? 0;
   String moneyText(String key) => '${money.format(amount(key))} ريال';
   @override void initState() { super.initState(); load(); }
   Future<void> load() async {
-    if (mounted) setState(() => refreshing = true);
-    final now = DateTime.now();
-    final results = await Future.wait([
-      UnifiedDb.instance.counts(),
-      UnifiedDb.instance.financialReport(from: DateTime(now.year, now.month, now.day), to: now),
-      UnifiedDb.instance.stockOverview(),
-    ]);
-    if (!mounted) return;
-    setState(() {
-      counts = results[0] as Map<String, int>;
-      todayReport = results[1] as Map<String, Object?>;
-      frozenQuantity = (results[2] as List<Map<String, Object?>>)
-          .where((row) => row['location'] == 'factory' && row['product_state'] == 'ice')
-          .fold<int>(0, (sum, row) => sum + (row['quantity'] as int));
-      loading = false;
-      refreshing = false;
-    });
+    if (mounted) setState(() { refreshing=true; loadError=null; });
+    try {
+      final now = DateTime.now();
+      final results = await Future.wait([
+        UnifiedDb.instance.counts(),
+        UnifiedDb.instance.financialReport(from: DateTime(now.year, now.month, now.day), to: now),
+        UnifiedDb.instance.stockOverview(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        counts = results[0] as Map<String, int>;
+        todayReport = results[1] as Map<String, Object?>;
+        frozenQuantity = (results[2] as List<Map<String, Object?>>)
+            .where((row) => row['location'] == 'factory' && row['product_state'] == 'ice')
+            .fold<int>(0, (sum, row) => sum + (row['quantity'] as int));
+        loading = false;
+        refreshing = false;
+        loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading=false; refreshing=false; loadError='تعذر تحميل ملخص اليوم: $e'; });
+    }
   }
 
   Widget todayMetric(String label, String key, IconData icon, {bool emphasize = false}) =>
@@ -120,7 +127,15 @@ class _HomePageState extends State<HomePage> {
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
+          : loadError != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                  const SizedBox(height: 12),
+                  Text(loadError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: load, child: const Text('إعادة المحاولة')),
+                ])))
+              : ListView(padding: const EdgeInsets.all(16), children: [
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: const BoxDecoration(
@@ -138,6 +153,7 @@ class _HomePageState extends State<HomePage> {
                     SizedBox(height: 4),
                     Text('أسامة فؤاد', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
                   ])),
+                  Image.asset('assets/polar_bear.png', width: 72, height: 72),
                 ]),
               ),
               const SizedBox(height: 12),

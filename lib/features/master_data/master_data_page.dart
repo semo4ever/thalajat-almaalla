@@ -14,6 +14,7 @@ class _MasterDataPageState extends State<MasterDataPage> with SingleTickerProvid
   List<Map<String, Object?>> suppliers = [];
   List<Map<String, Object?>> customerPrices = [];
   bool loading = true;
+  String? loadError;
 
   @override void initState() {
     super.initState();
@@ -23,15 +24,21 @@ class _MasterDataPageState extends State<MasterDataPage> with SingleTickerProvid
   @override void dispose() { tabs.dispose(); super.dispose(); }
 
   Future<void> load() async {
-    final d = await db.database;
-    final p = await d.query('products', orderBy: 'name');
-    final c = await d.query('customers', orderBy: 'name');
-    final s = await d.query('suppliers', orderBy: 'name');
-    final cp = await d.rawQuery('''SELECT cp.*, c.name AS customer_name, p.name AS product_name
-      FROM customer_prices cp JOIN customers c ON c.id=cp.customer_id
-      JOIN products p ON p.id=cp.product_id ORDER BY c.name, p.name''');
-    if (!mounted) return;
-    setState(() { products=p; customers=c; suppliers=s; customerPrices=cp; loading=false; });
+    if (mounted) setState(() { loading=true; loadError=null; });
+    try {
+      final d = await db.database;
+      final p = await d.query('products', orderBy: 'name');
+      final c = await d.query('customers', orderBy: 'name');
+      final s = await d.query('suppliers', orderBy: 'name');
+      final cp = await d.rawQuery('''SELECT cp.*, c.name AS customer_name, p.name AS product_name
+        FROM customer_prices cp JOIN customers c ON c.id=cp.customer_id
+        JOIN products p ON p.id=cp.product_id ORDER BY c.name, p.name''');
+      if (!mounted) return;
+      setState(() { products=p; customers=c; suppliers=s; customerPrices=cp; loading=false; loadError=null; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading=false; loadError='تعذر تحميل البيانات الأساسية: $e'; });
+    }
   }
 
   Future<void> addProduct() async {
@@ -264,6 +271,7 @@ class _MasterDataPageState extends State<MasterDataPage> with SingleTickerProvid
 
   Widget _list(List<Map<String,Object?>> rows,String Function(Map<String,Object?>) title,String Function(Map<String,Object?>) subtitle,IconData icon,{Future<void> Function(Map<String,Object?>)? onTap}){
     if(loading)return const Center(child:CircularProgressIndicator());
+    if(loadError!=null)return Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.error_outline,color:Colors.red,size:48),const SizedBox(height:12),Text(loadError!,textAlign:TextAlign.center),const SizedBox(height:12),FilledButton(onPressed:load,child:const Text('إعادة المحاولة'))])));
     if(rows.isEmpty)return const Center(child:Text('لا توجد بيانات بعد. اضغط زر الإضافة للبدء.'));
     return RefreshIndicator(
       onRefresh: load,

@@ -33,6 +33,8 @@ jobs:
           elif [ -f android/app/build.gradle ]; then
             sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' android/app/build.gradle
           fi
+          echo 'android.compileSdkVersion=36' >> android/gradle.properties
+          echo 'flutter.compileSdkVersion=36' >> android/local.properties
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p "android/app/src/main/res/mipmap-$density"
             cp "assets/icons/$density/ic_launcher.png" "android/app/src/main/res/mipmap-$density/ic_launcher.png"

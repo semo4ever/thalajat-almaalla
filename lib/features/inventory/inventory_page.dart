@@ -10,6 +10,7 @@ class _InventoryPageState extends State<InventoryPage> {
   final db = UnifiedDb.instance;
   List<Map<String, Object?>> balances = [], products = [], customers = [], movements = [], stocktakes = [];
   bool loading = true;
+  String? loadError;
   final TextEditingController searchController = TextEditingController();
   String searchText = '';
 
@@ -33,14 +34,20 @@ class _InventoryPageState extends State<InventoryPage> {
   @override void initState() { super.initState(); load(); }
 
   Future<void> load() async {
-    final database = await db.database;
-    final b = await db.stockOverview();
-    final p = await database.query('products', where: 'active=1', orderBy: 'name');
-    final c = await database.query('customers', orderBy: 'name');
-    final m = await db.stockMovementHistory(limit: 100);
-    final s = await db.stocktakeHistory(limit: 100);
-    if (!mounted) return;
-    setState(() { balances=b; products=p; customers=c; movements=m; stocktakes=s; loading=false; });
+    if (mounted) setState(() { loading=true; loadError=null; });
+    try {
+      final database = await db.database;
+      final b = await db.stockOverview();
+      final p = await database.query('products', where: 'active=1', orderBy: 'name');
+      final c = await database.query('customers', orderBy: 'name');
+      final m = await db.stockMovementHistory(limit: 100);
+      final s = await db.stocktakeHistory(limit: 100);
+      if (!mounted) return;
+      setState(() { balances=b; products=p; customers=c; movements=m; stocktakes=s; loading=false; loadError=null; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading=false; loadError='تعذر تحميل المخزون: $e'; });
+    }
   }
 
   int totalWhere(bool Function(Map<String, Object?>) test) => balances
@@ -227,7 +234,17 @@ class _InventoryPageState extends State<InventoryPage> {
 
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('المخزون والتثليج'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
-    body: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+    body: loading
+      ? const Center(child: CircularProgressIndicator())
+      : loadError != null
+        ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.error_outline, color: Colors.red, size: 48),
+            const SizedBox(height: 12),
+            Text(loadError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: load, child: const Text('إعادة المحاولة')),
+          ])))
+        : RefreshIndicator(
       onRefresh: load,
       child: ListView(padding: const EdgeInsets.all(12), children: [
         const Card(child: Padding(padding: EdgeInsets.all(12), child: Text('الأرصدة مفصولة حسب مالك الدبب ومكانها وحالتها. دبب العميل الموجودة داخل المصنع لا تُحسب ضمن مخزون المصنع المملوك له.'))),
