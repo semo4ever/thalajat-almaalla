@@ -94,24 +94,69 @@ class UnifiedDb {
           id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL,
           entity_id INTEGER NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL,
           details TEXT)''');
-        final typeCount = await db.rawQuery('SELECT COUNT(*) AS n FROM product_types');
+        final typeCount =
+            await db.rawQuery('SELECT COUNT(*) AS n FROM product_types');
         if ((typeCount.first['n'] as int) == 0) {
-          await db.insert('product_types', {'name': 'دبة مياه', 'created_at': _now()});
+          await db.insert(
+              'product_types', {'name': 'دبة مياه', 'created_at': _now()});
         }
         final productColumns = await db.rawQuery('PRAGMA table_info(products)');
-        if (!productColumns.map((r) => r['name']).contains('type_id')) {
-          await db.execute('ALTER TABLE products ADD COLUMN type_id INTEGER REFERENCES product_types(id)');
+        final productColumnNames =
+            productColumns.map((r) => r['name'] as String).toSet();
+        if (!productColumnNames.contains('type_id')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN type_id INTEGER REFERENCES product_types(id)');
         }
-        final customerColumns = (await db.rawQuery('PRAGMA table_info(customers)')
-            ).map((r) => r['name'] as String).toSet();
+        if (!productColumnNames.contains('active')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
+        }
+        if (!productColumnNames.contains('purchase_price')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN purchase_price REAL NOT NULL DEFAULT 0');
+        }
+        if (!productColumnNames.contains('hot_price')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN hot_price REAL NOT NULL DEFAULT 0');
+        }
+        if (!productColumnNames.contains('ice_price')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN ice_price REAL NOT NULL DEFAULT 0');
+        }
+        if (!productColumnNames.contains('freezing_fee')) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN freezing_fee REAL NOT NULL DEFAULT 0');
+        }
+        if (!productColumnNames.contains('created_at')) {
+          await db.execute('ALTER TABLE products ADD COLUMN created_at TEXT');
+        }
+        final customerColumns =
+            (await db.rawQuery('PRAGMA table_info(customers)'))
+                .map((r) => r['name'] as String)
+                .toSet();
+        if (!customerColumns.contains('customer_type')) {
+          await db.execute(
+              "ALTER TABLE customers ADD COLUMN customer_type TEXT NOT NULL DEFAULT 'عميل'");
+        }
+        if (!customerColumns.contains('phone')) {
+          await db.execute('ALTER TABLE customers ADD COLUMN phone TEXT');
+        }
         if (!customerColumns.contains('address')) {
           await db.execute('ALTER TABLE customers ADD COLUMN address TEXT');
         }
         if (!customerColumns.contains('notes')) {
           await db.execute('ALTER TABLE customers ADD COLUMN notes TEXT');
         }
-        final supplierColumns = (await db.rawQuery('PRAGMA table_info(suppliers)')
-            ).map((r) => r['name'] as String).toSet();
+        if (!customerColumns.contains('created_at')) {
+          await db.execute('ALTER TABLE customers ADD COLUMN created_at TEXT');
+        }
+        final supplierColumns =
+            (await db.rawQuery('PRAGMA table_info(suppliers)'))
+                .map((r) => r['name'] as String)
+                .toSet();
+        if (!supplierColumns.contains('phone')) {
+          await db.execute('ALTER TABLE suppliers ADD COLUMN phone TEXT');
+        }
         if (!supplierColumns.contains('address')) {
           await db.execute('ALTER TABLE suppliers ADD COLUMN address TEXT');
         }
@@ -121,11 +166,24 @@ class UnifiedDb {
         if (!supplierColumns.contains('supply_type')) {
           await db.execute('ALTER TABLE suppliers ADD COLUMN supply_type TEXT');
         }
+        if (!supplierColumns.contains('created_at')) {
+          await db.execute('ALTER TABLE suppliers ADD COLUMN created_at TEXT');
+        }
+        await db.execute(
+            "UPDATE products SET created_at=? WHERE created_at IS NULL",
+            [_now()]);
+        await db.execute(
+            "UPDATE customers SET created_at=? WHERE created_at IS NULL",
+            [_now()]);
+        await db.execute(
+            "UPDATE suppliers SET created_at=? WHERE created_at IS NULL",
+            [_now()]);
         await db.execute('''CREATE TABLE IF NOT EXISTS withdrawals(
           id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL NOT NULL CHECK(amount>0),
           recipient TEXT NOT NULL, reason TEXT NOT NULL, notes TEXT,
           created_at TEXT NOT NULL)''');
-        await db.execute('''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)''');
+        await db.execute(
+            '''CREATE TABLE IF NOT EXISTS stocktakes(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id), owner_type TEXT NOT NULL, owner_id INTEGER NOT NULL, location TEXT NOT NULL, product_state TEXT NOT NULL, system_quantity INTEGER NOT NULL, actual_quantity INTEGER NOT NULL, difference INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL)''');
       },
       onCreate: (db, version) async {
         final sql = <String>[
@@ -232,8 +290,7 @@ class UnifiedDb {
     final db = await database;
     // Move all committed WAL pages into the main database before copying it.
     final checkpoint = await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-    if (checkpoint.isNotEmpty &&
-        (checkpoint.first['busy'] as num? ?? 0) != 0) {
+    if (checkpoint.isNotEmpty && (checkpoint.first['busy'] as num? ?? 0) != 0) {
       throw StateError('قاعدة البيانات مشغولة؛ تعذر تجهيز نسخة آمنة الآن');
     }
 
@@ -274,15 +331,26 @@ class UnifiedDb {
       throw FormatException('ملف النسخة الاحتياطية تالف');
     }
 
-    final tables = await candidate.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type='table'");
+    final tables = await candidate
+        .rawQuery("SELECT name FROM sqlite_master WHERE type='table'");
     final names = tables.map((r) => r['name'] as String).toSet();
     const requiredTables = {
-      'products', 'customers', 'customer_prices', 'suppliers',
-      'purchase_batches', 'stock_balances', 'stock_movements',
-      'deliveries', 'returns', 'damage_events', 'compensations',
-      'customer_payments', 'supplier_payments', 'expenses',
-      'cash_transactions', 'audit_log'
+      'products',
+      'customers',
+      'customer_prices',
+      'suppliers',
+      'purchase_batches',
+      'stock_balances',
+      'stock_movements',
+      'deliveries',
+      'returns',
+      'damage_events',
+      'compensations',
+      'customer_payments',
+      'supplier_payments',
+      'expenses',
+      'cash_transactions',
+      'audit_log'
     };
     if (!names.containsAll(requiredTables)) {
       throw FormatException(
@@ -291,33 +359,104 @@ class UnifiedDb {
 
     // Check the columns used by the application, not just table names.
     const requiredColumns = <String, Set<String>>{
-      'products': {'id', 'name', 'purchase_price', 'hot_price', 'ice_price', 'freezing_fee'},
+      'products': {
+        'id',
+        'name',
+        'purchase_price',
+        'hot_price',
+        'ice_price',
+        'freezing_fee'
+      },
       'customers': {'id', 'name', 'customer_type'},
-      'customer_prices': {'customer_id', 'product_id', 'hot_price', 'ice_price', 'freezing_fee'},
+      'customer_prices': {
+        'customer_id',
+        'product_id',
+        'hot_price',
+        'ice_price',
+        'freezing_fee'
+      },
       'suppliers': {'id', 'name'},
-      'purchase_batches': {'id', 'supplier_id', 'product_id', 'quantity', 'unit_price', 'total', 'paid', 'remaining'},
-      'stock_balances': {'product_id', 'owner_type', 'owner_id', 'location', 'product_state', 'quantity'},
-      'stock_movements': {'id', 'product_id', 'quantity', 'movement_type', 'created_at'},
-      'deliveries': {'id', 'customer_id', 'product_id', 'quantity', 'unit_price', 'owner_type', 'owner_id', 'returned_quantity'},
-      'returns': {'id', 'delivery_id', 'customer_id', 'quantity', 'unit_price', 'total'},
-      'damage_events': {'id', 'customer_id', 'product_id', 'quantity', 'source'},
-      'compensations': {'id', 'damage_id', 'customer_id', 'method', 'quantity', 'amount', 'status'},
+      'purchase_batches': {
+        'id',
+        'supplier_id',
+        'product_id',
+        'quantity',
+        'unit_price',
+        'total',
+        'paid',
+        'remaining'
+      },
+      'stock_balances': {
+        'product_id',
+        'owner_type',
+        'owner_id',
+        'location',
+        'product_state',
+        'quantity'
+      },
+      'stock_movements': {
+        'id',
+        'product_id',
+        'quantity',
+        'movement_type',
+        'created_at'
+      },
+      'deliveries': {
+        'id',
+        'customer_id',
+        'product_id',
+        'quantity',
+        'unit_price',
+        'owner_type',
+        'owner_id',
+        'returned_quantity'
+      },
+      'returns': {
+        'id',
+        'delivery_id',
+        'customer_id',
+        'quantity',
+        'unit_price',
+        'total'
+      },
+      'damage_events': {
+        'id',
+        'customer_id',
+        'product_id',
+        'quantity',
+        'source'
+      },
+      'compensations': {
+        'id',
+        'damage_id',
+        'customer_id',
+        'method',
+        'quantity',
+        'amount',
+        'status'
+      },
       'customer_payments': {'id', 'customer_id', 'amount', 'created_at'},
       'supplier_payments': {'id', 'supplier_id', 'amount', 'created_at'},
       'expenses': {'id', 'category', 'amount', 'is_operating'},
-      'cash_transactions': {'id', 'direction', 'amount', 'source_type', 'source_id'},
+      'cash_transactions': {
+        'id',
+        'direction',
+        'amount',
+        'source_type',
+        'source_id'
+      },
       'audit_log': {'id', 'entity_type', 'entity_id', 'action', 'created_at'},
     };
     for (final entry in requiredColumns.entries) {
       final info = await candidate.rawQuery('PRAGMA table_info(${entry.key})');
       final columns = info.map((r) => r['name'] as String).toSet();
       if (!columns.containsAll(entry.value)) {
-        throw FormatException(
-            'بنية جدول ${entry.key} غير متوافقة مع التطبيق');
+        throw FormatException('بنية جدول ${entry.key} غير متوافقة مع التطبيق');
       }
     }
 
-    final foreignKeyErrors = await candidate.rawQuery('PRAGMA foreign_key_check');
+    final foreignKeyErrors =
+        await candidate.rawQuery('PRAGMA foreign_key_check');
     if (foreignKeyErrors.isNotEmpty) {
       throw FormatException('النسخة تحتوي سجلات مرتبطة بمراجع مفقودة');
     }
@@ -346,10 +485,12 @@ class UnifiedDb {
     // Checkpoint the currently installed database before preserving it as the
     // rollback copy; otherwise committed WAL pages could be lost with sidecars.
     final current = await database;
-    final currentCheckpoint = await current.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    final currentCheckpoint =
+        await current.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
     if (currentCheckpoint.isNotEmpty &&
         (currentCheckpoint.first['busy'] as num? ?? 0) != 0) {
-      throw StateError('قاعدة البيانات الحالية مشغولة؛ أُلغيت الاستعادة دون تغييرها');
+      throw StateError(
+          'قاعدة البيانات الحالية مشغولة؛ أُلغيت الاستعادة دون تغييرها');
     }
     await current.close();
     _db = null;
@@ -387,7 +528,9 @@ class UnifiedDb {
       // The restored file has passed integrity, schema, and FK checks.
       // A failure to clean up the private rollback copy must not undo success.
       if (movedCurrentToSafety && await safety.exists()) {
-        try { await safety.delete(); } catch (_) { /* retain safety copy */ }
+        try {
+          await safety.delete();
+        } catch (_) {/* retain safety copy */}
       }
     } catch (_) {
       final opened = _db;
@@ -412,63 +555,117 @@ class UnifiedDb {
   }
 
   Future<int> addProduct({
-    required String name, double purchasePrice = 0, double hotPrice = 0,
-    double icePrice = 0, double freezingFee = 0, int? typeId,
+    required String name,
+    double purchasePrice = 0,
+    double hotPrice = 0,
+    double icePrice = 0,
+    double freezingFee = 0,
+    int? typeId,
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المنتج مطلوب');
     return (await database).insert('products', {
-      'name': name.trim(), 'purchase_price': purchasePrice,
-      'hot_price': hotPrice, 'ice_price': icePrice,
-      'freezing_fee': freezingFee, 'type_id': typeId, 'created_at': _now(),
+      'name': name.trim(),
+      'purchase_price': purchasePrice,
+      'hot_price': hotPrice,
+      'ice_price': icePrice,
+      'freezing_fee': freezingFee,
+      'type_id': typeId,
+      'created_at': _now(),
     });
   }
 
-  Future<int> addCustomer({required String name, required String type,
-    String? phone, String? address}) async {
+  Future<int> addCustomer(
+      {required String name,
+      required String type,
+      String? phone,
+      String? address}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم العميل مطلوب');
     return (await database).insert('customers', {
-      'name': name.trim(), 'customer_type': type, 'phone': phone,
-      'address': address, 'created_at': _now(),
+      'name': name.trim(),
+      'customer_type': type,
+      'phone': phone,
+      'address': address,
+      'created_at': _now(),
     });
   }
 
-  Future<int> addSupplier({required String name, String? phone, String? address,
-    String? supplyType, String? notes}) async {
+  Future<int> addSupplier(
+      {required String name,
+      String? phone,
+      String? address,
+      String? supplyType,
+      String? notes}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المورد مطلوب');
     return (await database).insert('suppliers', {
-      'name': name.trim(), 'phone': phone?.trim(), 'address': address?.trim(),
-      'supply_type': supplyType?.trim(), 'notes': notes?.trim(), 'created_at': _now(),
+      'name': name.trim(),
+      'phone': phone?.trim(),
+      'address': address?.trim(),
+      'supply_type': supplyType?.trim(),
+      'notes': notes?.trim(),
+      'created_at': _now(),
     });
   }
 
-  Future<int> updateProduct({required int id, required String name,
-    required double purchasePrice, required double hotPrice,
-    required double icePrice, required double freezingFee, int? typeId}) async {
+  Future<int> updateProduct(
+      {required int id,
+      required String name,
+      required double purchasePrice,
+      required double hotPrice,
+      required double icePrice,
+      required double freezingFee,
+      int? typeId}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المنتج مطلوب');
     if ([purchasePrice, hotPrice, icePrice, freezingFee].any((v) => v < 0)) {
       throw ArgumentError('الأسعار لا يمكن أن تكون سالبة');
     }
-    return (await database).update('products', {
-      'name': name.trim(), 'purchase_price': purchasePrice,
-      'hot_price': hotPrice, 'ice_price': icePrice,
-      'freezing_fee': freezingFee, 'type_id': typeId,
-    }, where: 'id=?', whereArgs: [id]);
+    return (await database).update(
+        'products',
+        {
+          'name': name.trim(),
+          'purchase_price': purchasePrice,
+          'hot_price': hotPrice,
+          'ice_price': icePrice,
+          'freezing_fee': freezingFee,
+          'type_id': typeId,
+        },
+        where: 'id=?',
+        whereArgs: [id]);
   }
 
   Future<void> deleteProduct(int id) async {
     final d = await database;
-    for (final table in ['purchase_batches', 'stock_balances', 'stock_movements', 'stocktakes', 'deliveries', 'returns', 'damage_events', 'customer_prices']) {
-      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE product_id=?', [id]);
-      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف المنتج لأنه مرتبط بسجلات محفوظة');
+    for (final table in [
+      'purchase_batches',
+      'stock_balances',
+      'stock_movements',
+      'stocktakes',
+      'deliveries',
+      'returns',
+      'damage_events',
+      'customer_prices'
+    ]) {
+      final count = await d.rawQuery(
+          'SELECT COUNT(*) AS n FROM $table WHERE product_id=?', [id]);
+      if ((count.first['n'] as int) > 0)
+        throw StateError('لا يمكن حذف المنتج لأنه مرتبط بسجلات محفوظة');
     }
     await d.delete('products', where: 'id=?', whereArgs: [id]);
   }
 
   Future<void> deleteCustomer(int id) async {
     final d = await database;
-    for (final table in ['customer_prices', 'deliveries', 'returns', 'damage_events', 'compensations', 'customer_payments']) {
-      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE customer_id=?', [id]);
-      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف العميل لأنه مرتبط بسجلات محفوظة');
+    for (final table in [
+      'customer_prices',
+      'deliveries',
+      'returns',
+      'damage_events',
+      'compensations',
+      'customer_payments'
+    ]) {
+      final count = await d.rawQuery(
+          'SELECT COUNT(*) AS n FROM $table WHERE customer_id=?', [id]);
+      if ((count.first['n'] as int) > 0)
+        throw StateError('لا يمكن حذف العميل لأنه مرتبط بسجلات محفوظة');
     }
     await d.delete('customers', where: 'id=?', whereArgs: [id]);
   }
@@ -476,103 +673,175 @@ class UnifiedDb {
   Future<void> deleteSupplier(int id) async {
     final d = await database;
     for (final table in ['purchase_batches', 'supplier_payments']) {
-      final count = await d.rawQuery('SELECT COUNT(*) AS n FROM $table WHERE supplier_id=?', [id]);
-      if ((count.first['n'] as int) > 0) throw StateError('لا يمكن حذف المورد لأنه مرتبط بسجلات محفوظة');
+      final count = await d.rawQuery(
+          'SELECT COUNT(*) AS n FROM $table WHERE supplier_id=?', [id]);
+      if ((count.first['n'] as int) > 0)
+        throw StateError('لا يمكن حذف المورد لأنه مرتبط بسجلات محفوظة');
     }
     await d.delete('suppliers', where: 'id=?', whereArgs: [id]);
   }
 
   Future<int> addProductType(String name) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم النوع مطلوب');
-    return (await database).insert('product_types', {'name': name.trim(), 'created_at': _now()});
+    return (await database)
+        .insert('product_types', {'name': name.trim(), 'created_at': _now()});
   }
 
   Future<int> updateProductType(int id, String name) async =>
-      (await database).update('product_types', {'name': name.trim()}, where: 'id=?', whereArgs: [id]);
+      (await database).update('product_types', {'name': name.trim()},
+          where: 'id=?', whereArgs: [id]);
 
   Future<void> deleteProductType(int id) async {
     final d = await database;
-    final used = await d.rawQuery('SELECT COUNT(*) AS n FROM products WHERE type_id=?', [id]);
-    if ((used.first['n'] as int) > 0) throw StateError('لا يمكن حذف النوع لأنه مستخدم في منتجات');
+    final used = await d
+        .rawQuery('SELECT COUNT(*) AS n FROM products WHERE type_id=?', [id]);
+    if ((used.first['n'] as int) > 0)
+      throw StateError('لا يمكن حذف النوع لأنه مستخدم في منتجات');
     await d.delete('product_types', where: 'id=?', whereArgs: [id]);
   }
 
-  Future<int> updateCustomer({required int id, required String name,
-    required String type, String? phone, String? address}) async {
+  Future<int> updateCustomer(
+      {required int id,
+      required String name,
+      required String type,
+      String? phone,
+      String? address}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم العميل مطلوب');
-    return (await database).update('customers', {
-      'name': name.trim(), 'customer_type': type,
-      'phone': phone?.trim(), 'address': address?.trim(),
-    }, where: 'id=?', whereArgs: [id]);
+    return (await database).update(
+        'customers',
+        {
+          'name': name.trim(),
+          'customer_type': type,
+          'phone': phone?.trim(),
+          'address': address?.trim(),
+        },
+        where: 'id=?',
+        whereArgs: [id]);
   }
 
-  Future<int> updateSupplier({required int id, required String name,
-    String? phone, String? address, String? supplyType, String? notes}) async {
+  Future<int> updateSupplier(
+      {required int id,
+      required String name,
+      String? phone,
+      String? address,
+      String? supplyType,
+      String? notes}) async {
     if (name.trim().isEmpty) throw ArgumentError('اسم المورد مطلوب');
-    return (await database).update('suppliers', {
-      'name': name.trim(), 'phone': phone?.trim(),
-      'address': address?.trim(), 'supply_type': supplyType?.trim(), 'notes': notes?.trim(),
-    }, where: 'id=?', whereArgs: [id]);
+    return (await database).update(
+        'suppliers',
+        {
+          'name': name.trim(),
+          'phone': phone?.trim(),
+          'address': address?.trim(),
+          'supply_type': supplyType?.trim(),
+          'notes': notes?.trim(),
+        },
+        where: 'id=?',
+        whereArgs: [id]);
   }
 
-  Future<void> _changeStock(Transaction txn, {
-    required int productId, required String ownerType, required int ownerId,
-    required String location, required String state, required int delta,
+  Future<void> _changeStock(
+    Transaction txn, {
+    required int productId,
+    required String ownerType,
+    required int ownerId,
+    required String location,
+    required String state,
+    required int delta,
   }) async {
-    if (ownerType != 'factory' && ownerType != 'customer') throw ArgumentError('نوع ملكية المخزون غير صحيح');
-    if ((ownerType == 'factory' && ownerId != 0) || (ownerType == 'customer' && ownerId <= 0)) {
+    if (ownerType != 'factory' && ownerType != 'customer')
+      throw ArgumentError('نوع ملكية المخزون غير صحيح');
+    if ((ownerType == 'factory' && ownerId != 0) ||
+        (ownerType == 'customer' && ownerId <= 0)) {
       throw ArgumentError('رقم مالك المخزون لا يتطابق مع نوع الملكية');
     }
-    if (location != 'factory' && location != 'customer') throw ArgumentError('موقع المخزون غير صحيح');
-    if (!{'hot', 'freezing', 'ice', 'damaged'}.contains(state)) throw ArgumentError('حالة المخزون غير صحيحة');
-    if (delta == 0) throw ArgumentError('كمية حركة المخزون لا يمكن أن تكون صفراً');
+    if (location != 'factory' && location != 'customer')
+      throw ArgumentError('موقع المخزون غير صحيح');
+    if (!{'hot', 'freezing', 'ice', 'damaged'}.contains(state))
+      throw ArgumentError('حالة المخزون غير صحيحة');
+    if (delta == 0)
+      throw ArgumentError('كمية حركة المخزون لا يمكن أن تكون صفراً');
     final rows = await txn.query('stock_balances',
-      where: 'product_id=? AND owner_type=? AND owner_id=? AND location=? AND product_state=?',
-      whereArgs: [productId, ownerType, ownerId, location, state]);
+        where:
+            'product_id=? AND owner_type=? AND owner_id=? AND location=? AND product_state=?',
+        whereArgs: [productId, ownerType, ownerId, location, state]);
     if (rows.isEmpty) {
       if (delta < 0) throw StateError('الرصيد غير كافٍ');
       await txn.insert('stock_balances', {
-        'product_id': productId, 'owner_type': ownerType, 'owner_id': ownerId,
-        'location': location, 'product_state': state, 'quantity': delta,
+        'product_id': productId,
+        'owner_type': ownerType,
+        'owner_id': ownerId,
+        'location': location,
+        'product_state': state,
+        'quantity': delta,
       });
     } else {
       final old = rows.first['quantity'] as int;
       if (old + delta < 0) throw StateError('الرصيد غير كافٍ');
       await txn.update('stock_balances', {'quantity': old + delta},
-        where: 'id=?', whereArgs: [rows.first['id']]);
+          where: 'id=?', whereArgs: [rows.first['id']]);
     }
   }
 
   Future<int> recordPurchase({
-    required int supplierId, required int productId, required int quantity,
-    required double unitPrice, double paid = 0, String? note,
+    required int supplierId,
+    required int productId,
+    required int quantity,
+    required double unitPrice,
+    double paid = 0,
+    String? note,
   }) async {
-    if (quantity <= 0 || unitPrice < 0 || paid < 0) throw ArgumentError('بيانات الشراء غير صحيحة');
+    if (quantity <= 0 || unitPrice < 0 || paid < 0)
+      throw ArgumentError('بيانات الشراء غير صحيحة');
     final total = quantity * unitPrice;
     if (paid > total) throw ArgumentError('المدفوع أكبر من قيمة الفاتورة');
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('purchase_batches', {
-        'supplier_id': supplierId, 'product_id': productId, 'quantity': quantity,
-        'unit_price': unitPrice, 'total': total, 'paid': paid,
-        'remaining': total - paid, 'created_at': _now(), 'notes': note,
+        'supplier_id': supplierId,
+        'product_id': productId,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+        'total': total,
+        'paid': paid,
+        'remaining': total - paid,
+        'created_at': _now(),
+        'notes': note,
       });
-      await _changeStock(txn, productId: productId, ownerType: 'factory',
-        ownerId: 0, location: 'factory', state: 'hot', delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'factory',
+          ownerId: 0,
+          location: 'factory',
+          state: 'hot',
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity, 'to_owner_type': 'factory',
-        'to_owner_id': 0, 'to_location': 'factory', 'product_state': 'hot',
-        'movement_type': 'purchase', 'reference_type': 'purchase',
-        'reference_id': id, 'created_at': _now(), 'note': note,
+        'product_id': productId,
+        'quantity': quantity,
+        'to_owner_type': 'factory',
+        'to_owner_id': 0,
+        'to_location': 'factory',
+        'product_state': 'hot',
+        'movement_type': 'purchase',
+        'reference_type': 'purchase',
+        'reference_id': id,
+        'created_at': _now(),
+        'note': note,
       });
       if (paid > 0) {
         await txn.insert('supplier_payments', {
-          'supplier_id': supplierId, 'amount': paid, 'created_at': _now(),
+          'supplier_id': supplierId,
+          'amount': paid,
+          'created_at': _now(),
           'note': 'دفعة عند الشراء #$id',
         });
         await txn.insert('cash_transactions', {
-          'direction': 'out', 'amount': paid, 'source_type': 'supplier_payment',
-          'source_id': id, 'created_at': _now(), 'note': 'سداد مورد',
+          'direction': 'out',
+          'amount': paid,
+          'source_type': 'supplier_payment',
+          'source_id': id,
+          'created_at': _now(),
+          'note': 'سداد مورد',
         });
       }
       return id;
@@ -580,48 +849,83 @@ class UnifiedDb {
   }
 
   Future<int> recordDelivery({
-    required int customerId, required int productId, required int quantity,
-    required double unitPrice, required String state,
-    String ownerType = 'factory', int ownerId = 0,
+    required int customerId,
+    required int productId,
+    required int quantity,
+    required double unitPrice,
+    required String state,
+    String ownerType = 'factory',
+    int ownerId = 0,
   }) async {
-    if (quantity <= 0 || unitPrice < 0) throw ArgumentError('بيانات التسليم غير صحيحة');
-    if (state != 'hot' && state != 'ice') throw ArgumentError('حالة التسليم يجب أن تكون حامي أو ثلج');
-    if (ownerType == 'factory' && ownerId != 0) throw ArgumentError('مخزون المصنع يجب أن يحمل رقم مالك 0');
-    if (ownerType == 'customer' && ownerId != customerId) throw ArgumentError('لا يمكن تسليم دبب مملوكة لعميل آخر على حساب هذا العميل');
-    if (ownerType != 'factory' && ownerType != 'customer') throw ArgumentError('نوع ملكية الدبب غير صحيح');
+    if (quantity <= 0 || unitPrice < 0)
+      throw ArgumentError('بيانات التسليم غير صحيحة');
+    if (state != 'hot' && state != 'ice')
+      throw ArgumentError('حالة التسليم يجب أن تكون حامي أو ثلج');
+    if (ownerType == 'factory' && ownerId != 0)
+      throw ArgumentError('مخزون المصنع يجب أن يحمل رقم مالك 0');
+    if (ownerType == 'customer' && ownerId != customerId)
+      throw ArgumentError(
+          'لا يمكن تسليم دبب مملوكة لعميل آخر على حساب هذا العميل');
+    if (ownerType != 'factory' && ownerType != 'customer')
+      throw ArgumentError('نوع ملكية الدبب غير صحيح');
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('deliveries', {
-        'customer_id': customerId, 'product_id': productId, 'quantity': quantity,
-        'unit_price': unitPrice, 'product_state': state, 'owner_type': ownerType,
-        'owner_id': ownerId, 'created_at': _now(),
+        'customer_id': customerId,
+        'product_id': productId,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+        'product_state': state,
+        'owner_type': ownerType,
+        'owner_id': ownerId,
+        'created_at': _now(),
       });
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: 'factory', state: state, delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: 'customer',
-        ownerId: customerId, location: 'customer', state: state, delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: 'factory',
+          state: state,
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'customer',
+          ownerId: customerId,
+          location: 'customer',
+          state: state,
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': ownerType, 'from_owner_id': ownerId,
-        'to_owner_type': 'customer', 'to_owner_id': customerId,
-        'from_location': 'factory', 'to_location': 'customer',
-        'product_state': state, 'movement_type': 'delivery',
-        'reference_type': 'delivery', 'reference_id': id, 'created_at': _now(),
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': ownerType,
+        'from_owner_id': ownerId,
+        'to_owner_type': 'customer',
+        'to_owner_id': customerId,
+        'from_location': 'factory',
+        'to_location': 'customer',
+        'product_state': state,
+        'movement_type': 'delivery',
+        'reference_type': 'delivery',
+        'reference_id': id,
+        'created_at': _now(),
       });
       return id;
     });
   }
 
-  Future<int> recordReturn({required int deliveryId, required int quantity, String? note}) async {
+  Future<int> recordReturn(
+      {required int deliveryId, required int quantity, String? note}) async {
     if (quantity <= 0) throw ArgumentError('كمية المرتجع غير صحيحة');
     final db = await database;
     return db.transaction((txn) async {
-      final rows = await txn.query('deliveries', where: 'id=?', whereArgs: [deliveryId]);
+      final rows =
+          await txn.query('deliveries', where: 'id=?', whereArgs: [deliveryId]);
       if (rows.isEmpty) throw StateError('التسليم الأصلي غير موجود');
       final d = rows.first;
       final delivered = d['quantity'] as int;
       final returned = d['returned_quantity'] as int;
-      if (quantity > delivered - returned) throw StateError('تجاوزت الكمية المتبقية من التسليم الأصلي');
+      if (quantity > delivered - returned)
+        throw StateError('تجاوزت الكمية المتبقية من التسليم الأصلي');
       final customerId = d['customer_id'] as int;
       final productId = d['product_id'] as int;
       final state = d['product_state'] as String;
@@ -629,55 +933,91 @@ class UnifiedDb {
       final ownerId = d['owner_id'] as int;
       final price = (d['unit_price'] as num).toDouble();
       await txn.update('deliveries', {'returned_quantity': returned + quantity},
-        where: 'id=?', whereArgs: [deliveryId]);
-      await _changeStock(txn, productId: productId, ownerType: 'customer',
-        ownerId: customerId, location: 'customer', state: state, delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: 'factory', state: state, delta: quantity);
+          where: 'id=?', whereArgs: [deliveryId]);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'customer',
+          ownerId: customerId,
+          location: 'customer',
+          state: state,
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: 'factory',
+          state: state,
+          delta: quantity);
       final id = await txn.insert('returns', {
-        'delivery_id': deliveryId, 'customer_id': customerId,
-        'quantity': quantity, 'unit_price': price, 'total': quantity * price,
-        'created_at': _now(), 'note': note,
+        'delivery_id': deliveryId,
+        'customer_id': customerId,
+        'quantity': quantity,
+        'unit_price': price,
+        'total': quantity * price,
+        'created_at': _now(),
+        'note': note,
       });
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': 'customer', 'from_owner_id': customerId,
-        'to_owner_type': ownerType, 'to_owner_id': ownerId,
-        'from_location': 'customer', 'to_location': 'factory',
-        'product_state': state, 'movement_type': 'return',
-        'reference_type': 'return', 'reference_id': id,
-        'created_at': _now(), 'note': note,
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': 'customer',
+        'from_owner_id': customerId,
+        'to_owner_type': ownerType,
+        'to_owner_id': ownerId,
+        'from_location': 'customer',
+        'to_location': 'factory',
+        'product_state': state,
+        'movement_type': 'return',
+        'reference_type': 'return',
+        'reference_id': id,
+        'created_at': _now(),
+        'note': note,
       });
       return id;
     });
   }
 
-  Future<int> recordCustomerPayment({required int customerId, required double amount, String? note}) async {
+  Future<int> recordCustomerPayment(
+      {required int customerId, required double amount, String? note}) async {
     if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('customer_payments', {
-        'customer_id': customerId, 'amount': amount, 'created_at': _now(), 'note': note,
+        'customer_id': customerId,
+        'amount': amount,
+        'created_at': _now(),
+        'note': note,
       });
       await txn.insert('cash_transactions', {
-        'direction': 'in', 'amount': amount, 'source_type': 'customer_payment',
-        'source_id': id, 'created_at': _now(), 'note': note ?? 'تحصيل من عميل',
+        'direction': 'in',
+        'amount': amount,
+        'source_type': 'customer_payment',
+        'source_id': id,
+        'created_at': _now(),
+        'note': note ?? 'تحصيل من عميل',
       });
       return id;
     });
   }
 
-
-  Future<int> recordSupplierPayment({required int supplierId, required double amount, String? note}) async {
+  Future<int> recordSupplierPayment(
+      {required int supplierId, required double amount, String? note}) async {
     if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('supplier_payments', {
-        'supplier_id': supplierId, 'amount': amount, 'created_at': _now(), 'note': note,
+        'supplier_id': supplierId,
+        'amount': amount,
+        'created_at': _now(),
+        'note': note,
       });
       await txn.insert('cash_transactions', {
-        'direction': 'out', 'amount': amount, 'source_type': 'supplier_payment',
-        'source_id': id, 'created_at': _now(), 'note': note ?? 'سداد لمورد',
+        'direction': 'out',
+        'amount': amount,
+        'source_type': 'supplier_payment',
+        'source_id': id,
+        'created_at': _now(),
+        'note': note ?? 'سداد لمورد',
       });
       return id;
     });
@@ -686,14 +1026,22 @@ class UnifiedDb {
   Future<void> markCashCompensationPaid(int compensationId) async {
     final db = await database;
     await db.transaction((txn) async {
-      final rows = await txn.query('compensations', where: "id=? AND method='cash'", whereArgs: [compensationId]);
+      final rows = await txn.query('compensations',
+          where: "id=? AND method='cash'", whereArgs: [compensationId]);
       if (rows.isEmpty) throw StateError('التعويض النقدي غير موجود');
-      if (rows.first['status'] != 'pending') throw StateError('حالة التعويض لا تسمح بالصرف؛ يجب أن يكون مستحقاً غير مصروف');
+      if (rows.first['status'] != 'pending')
+        throw StateError(
+            'حالة التعويض لا تسمح بالصرف؛ يجب أن يكون مستحقاً غير مصروف');
       final amount = (rows.first['amount'] as num).toDouble();
-      await txn.update('compensations', {'status': 'paid'}, where: 'id=?', whereArgs: [compensationId]);
+      await txn.update('compensations', {'status': 'paid'},
+          where: 'id=?', whereArgs: [compensationId]);
       await txn.insert('cash_transactions', {
-        'direction': 'out', 'amount': amount, 'source_type': 'compensation',
-        'source_id': compensationId, 'created_at': _now(), 'note': 'صرف تعويض نقدي للعميل',
+        'direction': 'out',
+        'amount': amount,
+        'source_type': 'compensation',
+        'source_id': compensationId,
+        'created_at': _now(),
+        'note': 'صرف تعويض نقدي للعميل',
       });
     });
   }
@@ -752,33 +1100,49 @@ class UnifiedDb {
     return (r.first['balance'] as num).toDouble();
   }
 
-  Future<int> recordExpense({required String category, required double amount,
-    required bool operating, String? note}) async {
+  Future<int> recordExpense(
+      {required String category,
+      required double amount,
+      required bool operating,
+      String? note}) async {
     if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('expenses', {
-        'category': category, 'amount': amount, 'is_operating': operating ? 1 : 0,
-        'created_at': _now(), 'note': note,
+        'category': category,
+        'amount': amount,
+        'is_operating': operating ? 1 : 0,
+        'created_at': _now(),
+        'note': note,
       });
       await txn.insert('cash_transactions', {
-        'direction': 'out', 'amount': amount, 'source_type': operating ? 'operating_expense' : 'non_operating_payment',
-        'source_id': id, 'created_at': _now(), 'note': note ?? category,
+        'direction': 'out',
+        'amount': amount,
+        'source_type':
+            operating ? 'operating_expense' : 'non_operating_payment',
+        'source_id': id,
+        'created_at': _now(),
+        'note': note ?? category,
       });
       return id;
     });
   }
 
-
-
-  Future<int> recordCashMovement({required String direction, required double amount, required String note}) async {
-    if (direction != 'in' && direction != 'out') throw ArgumentError('نوع الحركة غير صحيح');
+  Future<int> recordCashMovement(
+      {required String direction,
+      required double amount,
+      required String note}) async {
+    if (direction != 'in' && direction != 'out')
+      throw ArgumentError('نوع الحركة غير صحيح');
     if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
     if (note.trim().isEmpty) throw ArgumentError('البيان مطلوب');
     final db = await database;
     return db.insert('cash_transactions', {
-      'direction': direction, 'amount': amount, 'source_type': 'manual',
-      'created_at': _now(), 'note': note.trim(),
+      'direction': direction,
+      'amount': amount,
+      'source_type': 'manual',
+      'created_at': _now(),
+      'note': note.trim(),
     });
   }
 
@@ -826,18 +1190,26 @@ class UnifiedDb {
     if (amount <= 0) throw ArgumentError('المبلغ يجب أن يكون أكبر من صفر');
     final db = await database;
     await db.transaction((txn) async {
-      await txn.update('withdrawals', {
-        'amount': amount,
-        'recipient': recipient.trim(),
-        'reason': reason.trim(),
-        'notes': notes?.trim(),
-        'created_at': createdAt,
-      }, where: 'id=?', whereArgs: [id]);
-      await txn.update('cash_transactions', {
-        'amount': amount,
-        'created_at': createdAt,
-        'note': 'سحب نقدي - ${recipient.trim()} - ${reason.trim()}',
-      }, where: 'source_type=? AND source_id=?', whereArgs: ['withdrawal', id]);
+      await txn.update(
+          'withdrawals',
+          {
+            'amount': amount,
+            'recipient': recipient.trim(),
+            'reason': reason.trim(),
+            'notes': notes?.trim(),
+            'created_at': createdAt,
+          },
+          where: 'id=?',
+          whereArgs: [id]);
+      await txn.update(
+          'cash_transactions',
+          {
+            'amount': amount,
+            'created_at': createdAt,
+            'note': 'سحب نقدي - ${recipient.trim()} - ${reason.trim()}',
+          },
+          where: 'source_type=? AND source_id=?',
+          whereArgs: ['withdrawal', id]);
     });
   }
 
@@ -851,8 +1223,12 @@ class UnifiedDb {
     });
   }
 
-  Future<int> recordDamage({required int customerId, required int productId,
-    required int quantity, required String source, String? note}) async {
+  Future<int> recordDamage(
+      {required int customerId,
+      required int productId,
+      required int quantity,
+      required String source,
+      String? note}) async {
     if (quantity <= 0) throw ArgumentError('الكمية غير صحيحة');
     if (source != 'customer_incoming' && source != 'during_freezing') {
       throw ArgumentError('مصدر التلف غير صحيح');
@@ -860,203 +1236,361 @@ class UnifiedDb {
     final db = await database;
     return db.transaction((txn) async {
       final id = await txn.insert('damage_events', {
-        'customer_id': customerId, 'product_id': productId, 'quantity': quantity,
-        'source': source, 'created_at': _now(), 'note': note,
+        'customer_id': customerId,
+        'product_id': productId,
+        'quantity': quantity,
+        'source': source,
+        'created_at': _now(),
+        'note': note,
       });
       if (source == 'during_freezing') {
         // Customer-owned bottles already inside the factory move from freezing
         // to damaged; ownership does not change.
-        await _changeStock(txn, productId: productId, ownerType: 'customer',
-          ownerId: customerId, location: 'factory', state: 'freezing', delta: -quantity);
-        await _changeStock(txn, productId: productId, ownerType: 'customer',
-          ownerId: customerId, location: 'factory', state: 'damaged', delta: quantity);
+        await _changeStock(txn,
+            productId: productId,
+            ownerType: 'customer',
+            ownerId: customerId,
+            location: 'factory',
+            state: 'freezing',
+            delta: -quantity);
+        await _changeStock(txn,
+            productId: productId,
+            ownerType: 'customer',
+            ownerId: customerId,
+            location: 'factory',
+            state: 'damaged',
+            delta: quantity);
         await txn.insert('stock_movements', {
-          'product_id': productId, 'quantity': quantity,
-          'from_owner_type': 'customer', 'from_owner_id': customerId,
-          'to_owner_type': 'customer', 'to_owner_id': customerId,
-          'from_location': 'factory', 'to_location': 'factory',
-          'product_state': 'damaged', 'movement_type': 'damage_during_freezing',
-          'reference_type': 'damage', 'reference_id': id,
-          'created_at': _now(), 'note': note,
+          'product_id': productId,
+          'quantity': quantity,
+          'from_owner_type': 'customer',
+          'from_owner_id': customerId,
+          'to_owner_type': 'customer',
+          'to_owner_id': customerId,
+          'from_location': 'factory',
+          'to_location': 'factory',
+          'product_state': 'damaged',
+          'movement_type': 'damage_during_freezing',
+          'reference_type': 'damage',
+          'reference_id': id,
+          'created_at': _now(),
+          'note': note,
         });
       } else {
         // Incoming damaged bottles physically move from the customer's custody
         // to the factory. Decrease the customer's location before increasing
         // factory-held damaged stock; both changes are atomic in this transaction.
-        await _changeStock(txn, productId: productId, ownerType: 'customer',
-          ownerId: customerId, location: 'customer', state: 'hot', delta: -quantity);
-        await _changeStock(txn, productId: productId, ownerType: 'customer',
-          ownerId: customerId, location: 'factory', state: 'damaged', delta: quantity);
+        await _changeStock(txn,
+            productId: productId,
+            ownerType: 'customer',
+            ownerId: customerId,
+            location: 'customer',
+            state: 'hot',
+            delta: -quantity);
+        await _changeStock(txn,
+            productId: productId,
+            ownerType: 'customer',
+            ownerId: customerId,
+            location: 'factory',
+            state: 'damaged',
+            delta: quantity);
         await txn.insert('stock_movements', {
-          'product_id': productId, 'quantity': quantity,
-          'from_owner_type': 'customer', 'from_owner_id': customerId,
-          'to_owner_type': 'customer', 'to_owner_id': customerId,
-          'from_location': 'customer', 'to_location': 'factory',
-          'product_state': 'damaged', 'movement_type': 'damaged_customer_incoming',
-          'reference_type': 'damage', 'reference_id': id,
-          'created_at': _now(), 'note': note,
+          'product_id': productId,
+          'quantity': quantity,
+          'from_owner_type': 'customer',
+          'from_owner_id': customerId,
+          'to_owner_type': 'customer',
+          'to_owner_id': customerId,
+          'from_location': 'customer',
+          'to_location': 'factory',
+          'product_state': 'damaged',
+          'movement_type': 'damaged_customer_incoming',
+          'reference_type': 'damage',
+          'reference_id': id,
+          'created_at': _now(),
+          'note': note,
         });
       }
       return id;
     });
   }
 
-  Future<int> compensateWithBottles({required int damageId, required int quantity, String? note}) async {
+  Future<int> compensateWithBottles(
+      {required int damageId, required int quantity, String? note}) async {
     if (quantity <= 0) throw ArgumentError('كمية التعويض غير صحيحة');
     final db = await database;
     return db.transaction((txn) async {
-      final rows = await txn.query('damage_events', where: 'id=?', whereArgs: [damageId]);
+      final rows = await txn
+          .query('damage_events', where: 'id=?', whereArgs: [damageId]);
       if (rows.isEmpty || rows.first['source'] != 'during_freezing') {
         throw StateError('التعويض بالدبب مسموح للتلف أثناء التثليج فقط');
       }
-      final sums = await txn.rawQuery("SELECT COALESCE(SUM(quantity),0) AS q FROM compensations WHERE damage_id=? AND method='bottles'", [damageId]);
+      final sums = await txn.rawQuery(
+          "SELECT COALESCE(SUM(quantity),0) AS q FROM compensations WHERE damage_id=? AND method='bottles'",
+          [damageId]);
       final already = (sums.first['q'] as num?)?.toInt() ?? 0;
       final damaged = rows.first['quantity'] as int;
-      if (quantity > damaged - already) throw StateError('كمية التعويض تتجاوز كمية التلف غير المعوضة (${damaged-already})');
+      if (quantity > damaged - already)
+        throw StateError(
+            'كمية التعويض تتجاوز كمية التلف غير المعوضة (${damaged - already})');
       final customerId = rows.first['customer_id'] as int;
       final productId = rows.first['product_id'] as int;
       final id = await txn.insert('compensations', {
-        'damage_id': damageId, 'customer_id': customerId, 'method': 'bottles',
-        'quantity': quantity, 'created_at': _now(), 'note': note,
+        'damage_id': damageId,
+        'customer_id': customerId,
+        'method': 'bottles',
+        'quantity': quantity,
+        'created_at': _now(),
+        'note': note,
       });
-      await _changeStock(txn, productId: productId, ownerType: 'factory',
-        ownerId: 0, location: 'factory', state: 'hot', delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: 'customer',
-        ownerId: customerId, location: 'customer', state: 'hot', delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'factory',
+          ownerId: 0,
+          location: 'factory',
+          state: 'hot',
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'customer',
+          ownerId: customerId,
+          location: 'customer',
+          state: 'hot',
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': 'factory', 'from_owner_id': 0,
-        'to_owner_type': 'customer', 'to_owner_id': customerId,
-        'from_location': 'factory', 'to_location': 'customer',
-        'product_state': 'hot', 'movement_type': 'compensation',
-        'reference_type': 'compensation', 'reference_id': id, 'created_at': _now(),
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': 'factory',
+        'from_owner_id': 0,
+        'to_owner_type': 'customer',
+        'to_owner_id': customerId,
+        'from_location': 'factory',
+        'to_location': 'customer',
+        'product_state': 'hot',
+        'movement_type': 'compensation',
+        'reference_type': 'compensation',
+        'reference_id': id,
+        'created_at': _now(),
       });
       return id;
     });
   }
 
-  Future<int> compensateWithCash({required int damageId, required double amount, String status = 'pending', String? note}) async {
+  Future<int> compensateWithCash(
+      {required int damageId,
+      required double amount,
+      String status = 'pending',
+      String? note}) async {
     if (amount <= 0) throw ArgumentError('مبلغ التعويض غير صحيح');
-    if (status != 'pending') throw ArgumentError('يسجل التعويض كمستحق أولاً، ثم يسجل صرفه من زر الصرف');
+    if (status != 'pending')
+      throw ArgumentError(
+          'يسجل التعويض كمستحق أولاً، ثم يسجل صرفه من زر الصرف');
     final db = await database;
     return db.transaction((txn) async {
-      final rows = await txn.query('damage_events', where: 'id=?', whereArgs: [damageId]);
+      final rows = await txn
+          .query('damage_events', where: 'id=?', whereArgs: [damageId]);
       if (rows.isEmpty || rows.first['source'] != 'during_freezing') {
         throw StateError('التعويض النقدي مسموح للتلف أثناء التثليج فقط');
       }
       return txn.insert('compensations', {
-        'damage_id': damageId, 'customer_id': rows.first['customer_id'],
-        'method': 'cash', 'amount': amount, 'status': 'pending',
-        'created_at': _now(), 'note': note,
+        'damage_id': damageId,
+        'customer_id': rows.first['customer_id'],
+        'method': 'cash',
+        'amount': amount,
+        'status': 'pending',
+        'created_at': _now(),
+        'note': note,
       });
     });
   }
 
-
   Future<void> startFreezing({
-    required int productId, required String ownerType,
-    required int ownerId, required int quantity, String? note,
+    required int productId,
+    required String ownerType,
+    required int ownerId,
+    required int quantity,
+    String? note,
   }) async {
-    if (quantity <= 0) throw ArgumentError('كمية التثليج يجب أن تكون أكبر من صفر');
+    if (quantity <= 0)
+      throw ArgumentError('كمية التثليج يجب أن تكون أكبر من صفر');
     if (ownerType != 'factory' && ownerType != 'customer') {
       throw ArgumentError('نوع الملكية غير صحيح');
     }
-    if ((ownerType == 'factory' && ownerId != 0) || (ownerType == 'customer' && ownerId <= 0)) {
+    if ((ownerType == 'factory' && ownerId != 0) ||
+        (ownerType == 'customer' && ownerId <= 0)) {
       throw ArgumentError('رقم المالك لا يتطابق مع نوع الملكية');
     }
     final db = await database;
     await db.transaction((txn) async {
       final sourceLocation = ownerType == 'factory' ? 'factory' : 'customer';
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: sourceLocation, state: 'hot', delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: 'factory', state: 'freezing', delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: sourceLocation,
+          state: 'hot',
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: 'factory',
+          state: 'freezing',
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': ownerType, 'from_owner_id': ownerId,
-        'to_owner_type': ownerType, 'to_owner_id': ownerId,
-        'from_location': sourceLocation, 'to_location': 'factory',
-        'product_state': 'freezing', 'movement_type': 'freezing_start',
-        'created_at': _now(), 'note': note,
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': ownerType,
+        'from_owner_id': ownerId,
+        'to_owner_type': ownerType,
+        'to_owner_id': ownerId,
+        'from_location': sourceLocation,
+        'to_location': 'factory',
+        'product_state': 'freezing',
+        'movement_type': 'freezing_start',
+        'created_at': _now(),
+        'note': note,
       });
     });
   }
 
   Future<void> finishFreezing({
-    required int productId, required String ownerType,
-    required int ownerId, required int quantity, String? note,
+    required int productId,
+    required String ownerType,
+    required int ownerId,
+    required int quantity,
+    String? note,
   }) async {
-    if (quantity <= 0) throw ArgumentError('كمية الثلج يجب أن تكون أكبر من صفر');
-    if (ownerType != 'factory' && ownerType != 'customer') throw ArgumentError('نوع الملكية غير صحيح');
-    if ((ownerType == 'factory' && ownerId != 0) || (ownerType == 'customer' && ownerId <= 0)) {
+    if (quantity <= 0)
+      throw ArgumentError('كمية الثلج يجب أن تكون أكبر من صفر');
+    if (ownerType != 'factory' && ownerType != 'customer')
+      throw ArgumentError('نوع الملكية غير صحيح');
+    if ((ownerType == 'factory' && ownerId != 0) ||
+        (ownerType == 'customer' && ownerId <= 0)) {
       throw ArgumentError('رقم المالك لا يتطابق مع نوع الملكية');
     }
     final db = await database;
     await db.transaction((txn) async {
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: 'factory', state: 'freezing', delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: ownerType,
-        ownerId: ownerId, location: 'factory', state: 'ice', delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: 'factory',
+          state: 'freezing',
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: ownerType,
+          ownerId: ownerId,
+          location: 'factory',
+          state: 'ice',
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': ownerType, 'from_owner_id': ownerId,
-        'to_owner_type': ownerType, 'to_owner_id': ownerId,
-        'from_location': 'factory', 'to_location': 'factory',
-        'product_state': 'ice', 'movement_type': 'freezing_complete',
-        'created_at': _now(), 'note': note,
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': ownerType,
+        'from_owner_id': ownerId,
+        'to_owner_type': ownerType,
+        'to_owner_id': ownerId,
+        'from_location': 'factory',
+        'to_location': 'factory',
+        'product_state': 'ice',
+        'movement_type': 'freezing_complete',
+        'created_at': _now(),
+        'note': note,
       });
     });
   }
 
   Future<void> handoverIceToCustomer({
-    required int productId, required int customerId,
-    required int quantity, String? note,
+    required int productId,
+    required int customerId,
+    required int quantity,
+    String? note,
   }) async {
-    if (quantity <= 0) throw ArgumentError('كمية التسليم يجب أن تكون أكبر من صفر');
+    if (quantity <= 0)
+      throw ArgumentError('كمية التسليم يجب أن تكون أكبر من صفر');
     if (customerId <= 0) throw ArgumentError('يجب تحديد العميل المالك للدبب');
     final db = await database;
     await db.transaction((txn) async {
-      await _changeStock(txn, productId: productId, ownerType: 'customer',
-        ownerId: customerId, location: 'factory', state: 'ice', delta: -quantity);
-      await _changeStock(txn, productId: productId, ownerType: 'customer',
-        ownerId: customerId, location: 'customer', state: 'ice', delta: quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'customer',
+          ownerId: customerId,
+          location: 'factory',
+          state: 'ice',
+          delta: -quantity);
+      await _changeStock(txn,
+          productId: productId,
+          ownerType: 'customer',
+          ownerId: customerId,
+          location: 'customer',
+          state: 'ice',
+          delta: quantity);
       await txn.insert('stock_movements', {
-        'product_id': productId, 'quantity': quantity,
-        'from_owner_type': 'customer', 'from_owner_id': customerId,
-        'to_owner_type': 'customer', 'to_owner_id': customerId,
-        'from_location': 'factory', 'to_location': 'customer',
-        'product_state': 'ice', 'movement_type': 'ice_handover',
-        'created_at': _now(), 'note': note,
+        'product_id': productId,
+        'quantity': quantity,
+        'from_owner_type': 'customer',
+        'from_owner_id': customerId,
+        'to_owner_type': 'customer',
+        'to_owner_id': customerId,
+        'from_location': 'factory',
+        'to_location': 'customer',
+        'product_state': 'ice',
+        'movement_type': 'ice_handover',
+        'created_at': _now(),
+        'note': note,
       });
     });
   }
 
   Future<int> recordStocktake({
-    required int productId, required String ownerType, required int ownerId,
-    required String location, required String state, required int actualQuantity,
+    required int productId,
+    required String ownerType,
+    required int ownerId,
+    required String location,
+    required String state,
+    required int actualQuantity,
     String? note,
   }) async {
-    if (actualQuantity < 0) throw ArgumentError('الكمية الفعلية لا يمكن أن تكون سالبة');
-    if (ownerType != 'factory' && ownerType != 'customer') throw ArgumentError('نوع الملكية غير صحيح');
-    if ((ownerType == 'factory' && ownerId != 0) || (ownerType == 'customer' && ownerId <= 0)) throw ArgumentError('حدد المالك الصحيح');
+    if (actualQuantity < 0)
+      throw ArgumentError('الكمية الفعلية لا يمكن أن تكون سالبة');
+    if (ownerType != 'factory' && ownerType != 'customer')
+      throw ArgumentError('نوع الملكية غير صحيح');
+    if ((ownerType == 'factory' && ownerId != 0) ||
+        (ownerType == 'customer' && ownerId <= 0))
+      throw ArgumentError('حدد المالك الصحيح');
     final db = await database;
     return db.transaction((txn) async {
       final rows = await txn.query('stock_balances',
-        where: 'product_id=? AND owner_type=? AND owner_id=? AND location=? AND product_state=?',
-        whereArgs: [productId, ownerType, ownerId, location, state]);
+          where:
+              'product_id=? AND owner_type=? AND owner_id=? AND location=? AND product_state=?',
+          whereArgs: [productId, ownerType, ownerId, location, state]);
       final systemQty = rows.isEmpty ? 0 : rows.first['quantity'] as int;
       final difference = actualQuantity - systemQty;
       final id = await txn.insert('stocktakes', {
-        'product_id': productId, 'owner_type': ownerType, 'owner_id': ownerId,
-        'location': location, 'product_state': state, 'system_quantity': systemQty,
-        'actual_quantity': actualQuantity, 'difference': difference,
-        'note': note, 'created_at': _now(),
+        'product_id': productId,
+        'owner_type': ownerType,
+        'owner_id': ownerId,
+        'location': location,
+        'product_state': state,
+        'system_quantity': systemQty,
+        'actual_quantity': actualQuantity,
+        'difference': difference,
+        'note': note,
+        'created_at': _now(),
       });
       if (difference != 0) {
-        await _changeStock(txn, productId: productId, ownerType: ownerType,
-          ownerId: ownerId, location: location, state: state, delta: difference);
+        await _changeStock(txn,
+            productId: productId,
+            ownerType: ownerType,
+            ownerId: ownerId,
+            location: location,
+            state: state,
+            delta: difference);
         await txn.insert('stock_movements', {
-          'product_id': productId, 'quantity': difference.abs(),
+          'product_id': productId,
+          'quantity': difference.abs(),
           'from_owner_type': difference < 0 ? ownerType : null,
           'from_owner_id': difference < 0 ? ownerId : null,
           'to_owner_type': difference > 0 ? ownerType : null,
@@ -1064,9 +1598,12 @@ class UnifiedDb {
           'from_location': difference < 0 ? location : null,
           'to_location': difference > 0 ? location : null,
           'product_state': state,
-          'movement_type': difference > 0 ? 'stocktake_increase' : 'stocktake_decrease',
-          'reference_type': 'stocktake', 'reference_id': id,
-          'created_at': _now(), 'note': note,
+          'movement_type':
+              difference > 0 ? 'stocktake_increase' : 'stocktake_decrease',
+          'reference_type': 'stocktake',
+          'reference_id': id,
+          'created_at': _now(),
+          'note': note,
         });
       }
       return id;
@@ -1097,7 +1634,8 @@ class UnifiedDb {
     """);
   }
 
-  Future<List<Map<String, Object?>>> stockMovementHistory({int limit = 100}) async {
+  Future<List<Map<String, Object?>>> stockMovementHistory(
+      {int limit = 100}) async {
     final db = await database;
     return db.rawQuery("""
       SELECT m.*, p.name AS product_name,
@@ -1115,11 +1653,15 @@ class UnifiedDb {
     """, [limit]);
   }
 
-  String _dateStart(DateTime date) => DateTime(date.year, date.month, date.day).toIso8601String();
-  String _dateEndExclusive(DateTime date) => DateTime(date.year, date.month, date.day + 1).toIso8601String();
+  String _dateStart(DateTime date) =>
+      DateTime(date.year, date.month, date.day).toIso8601String();
+  String _dateEndExclusive(DateTime date) =>
+      DateTime(date.year, date.month, date.day + 1).toIso8601String();
 
-  Future<Map<String, Object?>> financialReport({required DateTime from, required DateTime to}) async {
-    if (to.isBefore(from)) throw ArgumentError('تاريخ النهاية يسبق تاريخ البداية');
+  Future<Map<String, Object?>> financialReport(
+      {required DateTime from, required DateTime to}) async {
+    if (to.isBefore(from))
+      throw ArgumentError('تاريخ النهاية يسبق تاريخ البداية');
     final db = await database;
     final start = _dateStart(from);
     final end = _dateEndExclusive(to);
@@ -1127,17 +1669,30 @@ class UnifiedDb {
       final rows = await db.rawQuery(sql, args);
       return ((rows.first.values.first as num?) ?? 0).toDouble();
     }
-    final sales = await scalar("SELECT COALESCE(SUM(quantity*unit_price),0) FROM deliveries WHERE created_at>=? AND created_at<?", [start, end]);
-    final freezingRevenue = await scalar("SELECT COALESCE(SUM(quantity*unit_price),0) FROM deliveries WHERE owner_type='customer' AND created_at>=? AND created_at<?", [start, end]);
-    final returns = await scalar("SELECT COALESCE(SUM(total),0) FROM returns WHERE created_at>=? AND created_at<?", [start, end]);
+
+    final sales = await scalar(
+        "SELECT COALESCE(SUM(quantity*unit_price),0) FROM deliveries WHERE created_at>=? AND created_at<?",
+        [start, end]);
+    final freezingRevenue = await scalar(
+        "SELECT COALESCE(SUM(quantity*unit_price),0) FROM deliveries WHERE owner_type='customer' AND created_at>=? AND created_at<?",
+        [start, end]);
+    final returns = await scalar(
+        "SELECT COALESCE(SUM(total),0) FROM returns WHERE created_at>=? AND created_at<?",
+        [start, end]);
     final qtyRows = await db.rawQuery('''
       SELECT COALESCE((SELECT SUM(quantity) FROM deliveries WHERE created_at>=? AND created_at<?),0) -
              COALESCE((SELECT SUM(quantity) FROM returns WHERE created_at>=? AND created_at<?),0) AS qty
     ''', [start, end, start, end]);
     final soldQty = (qtyRows.first['qty'] as num).toInt();
-    final purchases = await scalar("SELECT COALESCE(SUM(total),0) FROM purchase_batches WHERE created_at>=? AND created_at<?", [start, end]);
-    final operatingExpenses = await scalar("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE is_operating=1 AND created_at>=? AND created_at<?", [start, end]);
-    final allExpenses = await scalar("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE created_at>=? AND created_at<?", [start, end]);
+    final purchases = await scalar(
+        "SELECT COALESCE(SUM(total),0) FROM purchase_batches WHERE created_at>=? AND created_at<?",
+        [start, end]);
+    final operatingExpenses = await scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE is_operating=1 AND created_at>=? AND created_at<?",
+        [start, end]);
+    final allExpenses = await scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE created_at>=? AND created_at<?",
+        [start, end]);
     final cashCompensation = await scalar('''
       SELECT COALESCE(SUM(amount),0) FROM cash_transactions
       WHERE source_type='compensation' AND direction='out' AND created_at>=? AND created_at<?
@@ -1150,7 +1705,8 @@ class UnifiedDb {
       FROM compensations c JOIN damage_events d ON d.id=c.damage_id
       WHERE c.method='bottles' AND c.created_at>=? AND c.created_at<?
     ''', [end, start, end]);
-    final bottleCompCost = ((bottleCompRows.first['cost'] as num?) ?? 0).toDouble();
+    final bottleCompCost =
+        ((bottleCompRows.first['cost'] as num?) ?? 0).toDouble();
     final cogsRows = await db.rawQuery('''
       SELECT COALESCE(SUM(net.qty * COALESCE(cost.avg_cost,0)),0) AS cost
       FROM (
@@ -1173,11 +1729,17 @@ class UnifiedDb {
         SELECT 1 FROM purchase_batches pb WHERE pb.product_id=d.product_id AND pb.created_at<?
       )
     ''', [start, end, end]);
-    final missingCostProducts = (missingCostRows.first['n'] as num?)?.toInt() ?? 0;
+    final missingCostProducts =
+        (missingCostRows.first['n'] as num?)?.toInt() ?? 0;
     final netSales = sales - returns;
-    final estimatedProfit = netSales - cogs - operatingExpenses - cashCompensation - bottleCompCost;
-    final cashIn = await scalar("SELECT COALESCE(SUM(amount),0) FROM cash_transactions WHERE direction='in' AND created_at>=? AND created_at<?", [start, end]);
-    final cashOut = await scalar("SELECT COALESCE(SUM(amount),0) FROM cash_transactions WHERE direction='out' AND created_at>=? AND created_at<?", [start, end]);
+    final estimatedProfit =
+        netSales - cogs - operatingExpenses - cashCompensation - bottleCompCost;
+    final cashIn = await scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM cash_transactions WHERE direction='in' AND created_at>=? AND created_at<?",
+        [start, end]);
+    final cashOut = await scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM cash_transactions WHERE direction='out' AND created_at>=? AND created_at<?",
+        [start, end]);
     final stock = await db.rawQuery('''
       SELECT COALESCE(SUM(b.quantity * COALESCE((SELECT SUM(pb.quantity*pb.unit_price)*1.0/NULLIF(SUM(pb.quantity),0)
         FROM purchase_batches pb WHERE pb.product_id=b.product_id),0)),0) AS value,
@@ -1185,17 +1747,28 @@ class UnifiedDb {
       FROM stock_balances b WHERE b.quantity>0 AND b.owner_type='factory'
     ''');
     return {
-      'sales': sales, 'freezing_revenue': freezingRevenue, 'returns': returns, 'net_sales': netSales, 'sold_quantity': soldQty,
-      'purchases': purchases, 'cogs': cogs, 'missing_cost_products': missingCostProducts, 'operating_expenses': operatingExpenses,
-      'all_expenses': allExpenses, 'cash_compensation': cashCompensation,
-      'bottle_compensation_cost': bottleCompCost, 'estimated_profit': estimatedProfit,
-      'cash_in': cashIn, 'cash_out': cashOut,
+      'sales': sales,
+      'freezing_revenue': freezingRevenue,
+      'returns': returns,
+      'net_sales': netSales,
+      'sold_quantity': soldQty,
+      'purchases': purchases,
+      'cogs': cogs,
+      'missing_cost_products': missingCostProducts,
+      'operating_expenses': operatingExpenses,
+      'all_expenses': allExpenses,
+      'cash_compensation': cashCompensation,
+      'bottle_compensation_cost': bottleCompCost,
+      'estimated_profit': estimatedProfit,
+      'cash_in': cashIn,
+      'cash_out': cashOut,
       'stock_value': ((stock.first['value'] as num?) ?? 0).toDouble(),
       'stock_quantity': ((stock.first['quantity'] as num?) ?? 0).toInt(),
     };
   }
 
-  Future<List<Map<String, Object?>>> salesReportRows({required DateTime from, required DateTime to}) async {
+  Future<List<Map<String, Object?>>> salesReportRows(
+      {required DateTime from, required DateTime to}) async {
     final db = await database;
     return db.rawQuery('''
       SELECT d.created_at AS date, c.name AS customer, p.name AS product,
@@ -1205,7 +1778,8 @@ class UnifiedDb {
     ''', [_dateStart(from), _dateEndExclusive(to)]);
   }
 
-  Future<List<Map<String, Object?>>> returnReportRows({required DateTime from, required DateTime to}) async {
+  Future<List<Map<String, Object?>>> returnReportRows(
+      {required DateTime from, required DateTime to}) async {
     final db = await database;
     return db.rawQuery('''
       SELECT r.created_at AS date, c.name AS customer, p.name AS product,
@@ -1216,7 +1790,8 @@ class UnifiedDb {
     ''', [_dateStart(from), _dateEndExclusive(to)]);
   }
 
-  Future<List<Map<String, Object?>>> purchaseReportRows({required DateTime from, required DateTime to}) async {
+  Future<List<Map<String, Object?>>> purchaseReportRows(
+      {required DateTime from, required DateTime to}) async {
     final db = await database;
     return db.rawQuery('''
       SELECT pb.created_at AS date, s.name AS supplier, p.name AS product,
@@ -1226,7 +1801,8 @@ class UnifiedDb {
     ''', [_dateStart(from), _dateEndExclusive(to)]);
   }
 
-  Future<List<Map<String, Object?>>> supplierPaymentReportRows({required DateTime from, required DateTime to}) async {
+  Future<List<Map<String, Object?>>> supplierPaymentReportRows(
+      {required DateTime from, required DateTime to}) async {
     final db = await database;
     return db.rawQuery('''
       SELECT sp.created_at AS date, s.name AS supplier, sp.amount, sp.note
@@ -1235,7 +1811,8 @@ class UnifiedDb {
     ''', [_dateStart(from), _dateEndExclusive(to)]);
   }
 
-  Future<List<Map<String, Object?>>> expenseReportRows({required DateTime from, required DateTime to}) async {
+  Future<List<Map<String, Object?>>> expenseReportRows(
+      {required DateTime from, required DateTime to}) async {
     final db = await database;
     return db.rawQuery('''
       SELECT created_at AS date, category, amount, CASE WHEN is_operating=1 THEN 'تشغيلي' ELSE 'غير تشغيلي' END AS kind, note
@@ -1265,10 +1842,14 @@ class UnifiedDb {
       final r = await db.rawQuery('SELECT COUNT(*) AS n FROM $table');
       return (r.first['n'] as int?) ?? 0;
     }
+
     return {
-      'products': await count('products'), 'customers': await count('customers'),
-      'suppliers': await count('suppliers'), 'purchases': await count('purchase_batches'),
-      'deliveries': await count('deliveries'), 'returns': await count('returns'),
+      'products': await count('products'),
+      'customers': await count('customers'),
+      'suppliers': await count('suppliers'),
+      'purchases': await count('purchase_batches'),
+      'deliveries': await count('deliveries'),
+      'returns': await count('returns'),
     };
   }
 }
