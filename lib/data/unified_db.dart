@@ -17,6 +17,83 @@ class UnifiedDb {
       onOpen: (db) async {
         await db.execute('''CREATE TABLE IF NOT EXISTS product_types(
           id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS products(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+          image_path TEXT, active INTEGER NOT NULL DEFAULT 1,
+          purchase_price REAL NOT NULL DEFAULT 0,
+          hot_price REAL NOT NULL DEFAULT 0, ice_price REAL NOT NULL DEFAULT 0,
+          freezing_fee REAL NOT NULL DEFAULT 0, type_id INTEGER REFERENCES product_types(id), created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS customers(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+          customer_type TEXT NOT NULL, phone TEXT, address TEXT, notes TEXT,
+          created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS suppliers(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+          phone TEXT, address TEXT, notes TEXT, supply_type TEXT, created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS customer_prices(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          product_id INTEGER NOT NULL REFERENCES products(id),
+          hot_price REAL, ice_price REAL, freezing_fee REAL,
+          UNIQUE(customer_id, product_id))''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS purchase_batches(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+          product_id INTEGER NOT NULL REFERENCES products(id), quantity INTEGER NOT NULL CHECK(quantity>0),
+          unit_price REAL NOT NULL CHECK(unit_price>=0), total REAL NOT NULL,
+          paid REAL NOT NULL DEFAULT 0, remaining REAL NOT NULL,
+          created_at TEXT NOT NULL, notes TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS stock_balances(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id),
+          owner_type TEXT NOT NULL CHECK(owner_type IN ('factory','customer')),
+          owner_id INTEGER NOT NULL DEFAULT 0,
+          location TEXT NOT NULL CHECK(location IN ('factory','customer')),
+          product_state TEXT NOT NULL CHECK(product_state IN ('hot','freezing','ice','damaged')),
+          quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),
+          UNIQUE(product_id, owner_type, owner_id, location, product_state))''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS stock_movements(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id),
+          quantity INTEGER NOT NULL, from_owner_type TEXT, from_owner_id INTEGER,
+          to_owner_type TEXT, to_owner_id INTEGER, from_location TEXT, to_location TEXT,
+          product_state TEXT NOT NULL, movement_type TEXT NOT NULL,
+          reference_type TEXT, reference_id INTEGER, created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS deliveries(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          product_id INTEGER NOT NULL REFERENCES products(id), quantity INTEGER NOT NULL CHECK(quantity>0),
+          unit_price REAL NOT NULL, product_state TEXT NOT NULL, owner_type TEXT NOT NULL,
+          owner_id INTEGER NOT NULL, created_at TEXT NOT NULL, returned_quantity INTEGER NOT NULL DEFAULT 0)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS returns(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+          customer_id INTEGER NOT NULL REFERENCES customers(id), quantity INTEGER NOT NULL CHECK(quantity>0),
+          unit_price REAL NOT NULL, total REAL NOT NULL, created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS damage_events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          product_id INTEGER NOT NULL REFERENCES products(id), quantity INTEGER NOT NULL CHECK(quantity>0),
+          source TEXT NOT NULL CHECK(source IN ('customer_incoming','during_freezing')),
+          created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS compensations(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, damage_id INTEGER NOT NULL REFERENCES damage_events(id),
+          customer_id INTEGER NOT NULL REFERENCES customers(id), method TEXT NOT NULL CHECK(method IN ('cash','bottles')),
+          quantity INTEGER NOT NULL DEFAULT 0, amount REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS customer_payments(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          amount REAL NOT NULL CHECK(amount>0), method TEXT NOT NULL DEFAULT 'cash',
+          created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS supplier_payments(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+          amount REAL NOT NULL CHECK(amount>0), method TEXT NOT NULL DEFAULT 'cash',
+          created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS expenses(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL,
+          amount REAL NOT NULL CHECK(amount>0), is_operating INTEGER NOT NULL,
+          created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS cash_transactions(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+          amount REAL NOT NULL CHECK(amount>0), source_type TEXT NOT NULL,
+          source_id INTEGER, created_at TEXT NOT NULL, note TEXT)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS audit_log(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL,
+          entity_id INTEGER NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL,
+          details TEXT)''');
         final typeCount = await db.rawQuery('SELECT COUNT(*) AS n FROM product_types');
         if ((typeCount.first['n'] as int) == 0) {
           await db.insert('product_types', {'name': 'دبة مياه', 'created_at': _now()});
@@ -24,6 +101,14 @@ class UnifiedDb {
         final productColumns = await db.rawQuery('PRAGMA table_info(products)');
         if (!productColumns.map((r) => r['name']).contains('type_id')) {
           await db.execute('ALTER TABLE products ADD COLUMN type_id INTEGER REFERENCES product_types(id)');
+        }
+        final customerColumns = (await db.rawQuery('PRAGMA table_info(customers)')
+            ).map((r) => r['name'] as String).toSet();
+        if (!customerColumns.contains('address')) {
+          await db.execute('ALTER TABLE customers ADD COLUMN address TEXT');
+        }
+        if (!customerColumns.contains('notes')) {
+          await db.execute('ALTER TABLE customers ADD COLUMN notes TEXT');
         }
         final supplierColumns = (await db.rawQuery('PRAGMA table_info(suppliers)')
             ).map((r) => r['name'] as String).toSet();
